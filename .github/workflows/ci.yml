@@ -25,6 +25,8 @@ jobs:
     with:
       # Cargo.toml の rust-version を CI でも検証する。
       rust_toolchain: "1.95"
+      # GPUI は fontconfig / Wayland / xkbcommon の開発パッケージを要求する。
+      apt_packages: "build-essential pkg-config libssl-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev"
       audit: true
       extra_gates: |
         RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
