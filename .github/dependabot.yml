@@ -2,12 +2,18 @@ version: 2
 updates:
   # Cargo 依存を週次でチェックし、更新 PR を作成する。
   # gpui-kit / openwarden は Cargo.toml で `=` ピン留めしているため、
-  # 更新 PR が来た場合は API 互換性を確認してからマージする。
+  # バージョン更新 PR は作らない（API 互換性を確認して手動で上げる）。
+  # セキュリティ更新は Dependabot alerts で別途受け取る。
   - package-ecosystem: cargo
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "gpui-kit"
+        applies-to: version-updates
+      - dependency-name: "openwarden"
+        applies-to: version-updates
   # markdownlint-cli は package.json / package-lock.json で固定する。
   # 固定版への更新を週次で検出する（ロックファイルは別途生成・コミットする）。
   - package-ecosystem: npm
