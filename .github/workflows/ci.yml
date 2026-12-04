@@ -32,7 +32,7 @@ jobs:
         RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
         # cargo-deny は共通ワークフローにまだ組み込まれていないため、ここで導入する。
         CARGO_DENY_VERSION=0.21.0
-        cargo install cargo-deny --version ${CARGO_DENY_VERSION} --exact --locked
+        cargo install cargo-deny@${CARGO_DENY_VERSION} --locked
         cargo deny check
         # ドキュメント書式ゲート（共通ワークフローにまだ無いためここで導入）。
         grep -Fq "cargo install cargo-deny@${CARGO_DENY_VERSION}" README.md

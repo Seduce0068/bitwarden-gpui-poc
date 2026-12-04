@@ -357,7 +357,7 @@ CI（`.github/workflows/ci.yml`）と pre-commit で共通して使うツール�
 | --- | --- | --- |
 | betterleaks | `BETTERLEAKS_VERSION` = 1.10.1 | `rev`（pre-commit config） |
 | cargo-audit | `cargo audit@0.23.0`（共通ワークフロー） | — |
-| cargo-deny | `cargo install cargo-deny@0.21.0 --exact --locked` | — |
+| cargo-deny | `cargo install cargo-deny@0.21.0 --locked` | — |
 | markdownlint-cli | `package.json` devDependency を参照（Dependabot が更新） | — |
 
 Dependabot が更新すると `package.json` と `package-lock.json` は自動更新され、README 更新は不要。
@@ -413,7 +413,7 @@ Betterleaks は CI 起動時に pre-commit の `rev` と一致するか検査し
   リダイレクト先の検査と DNS rebinding 後の IP ピン留めは未対応
 - 構造化ログ・メトリクス・監視は未実装
 - CI の `cargo deny check` ゲートは、共通ワークフローの呼び出し側
-  （`extra_gates`）で `cargo install cargo-deny@0.21.0 --exact --locked`
+  （`extra_gates`）で `cargo install cargo-deny@0.21.0 --locked`
   を毎回実行するため、毎回ソースビルドが発生しゲートが遅い。
   版を上げるときは上表（`cargo install cargo-deny@0.21.0`）が CI の
   照合対象であり、両方を同じ版へ更新する。
