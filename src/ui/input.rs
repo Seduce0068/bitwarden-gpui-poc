@@ -40,18 +40,18 @@ pub(super) fn is_focus_recovery_key(key: &str) -> bool {
 /// This is a **fixed** step, not a viewport-sized page: GPUI does not expose
 /// the live visible-row count here, so the step cannot follow the window
 /// height. User-facing guidance must therefore say "固定10行" rather than
-/// "ページ移動" (see [`PAGE_MOVE_FIXED_ROWS_HINT`]); a hint promising a visible
-/// page would not match this behaviour.
+/// "ページ移動" (see the test-only `PAGE_MOVE_FIXED_ROWS_HINT` below); a hint
+/// promising a visible page would not match this behaviour.
 pub(super) const PAGE_MOVE_ROWS: isize = 10;
 
 /// Guidance wording that matches the fixed [`PAGE_MOVE_ROWS`] step.
 ///
 /// Mirrors the intent of `ui::panels::LIST_PAGE_AND_EDGE_HINT` without
-/// promising a viewport-sized page. Kept beside the code that implements the
-/// step (and pinned by a test) so the "dynamic row count is not available from
-/// GPUI" limitation is documented where it matters. That panel's hint itself
-/// lives outside this task's edit scope.
-#[allow(dead_code)]
+/// promising a viewport-sized page. Test-only: kept beside the code that
+/// implements the step and pinned by a test so the "dynamic row count is not
+/// available from GPUI" limitation is documented where it matters. That
+/// panel's hint itself lives outside this task's edit scope.
+#[cfg(test)]
 pub(super) const PAGE_MOVE_FIXED_ROWS_HINT: &str =
     "PageUp/PageDown: 固定10行ずつ移動（表示行数に合わせた移動ではありません）";
 
@@ -354,14 +354,14 @@ pub(super) fn auth_edit_finished_status(dirty: bool) -> String {
 /// non-empty. `ui::app::panel_transition_status_after_edit` now takes that
 /// view-derived path, so this wrapper is only a pinned count-only entry point.
 ///
-/// Kept as the count-only entry point so its contract stays pinned by tests;
-/// the allowance covers that no production caller now needs it.
-#[allow(dead_code)]
+/// Test-only: retained solely to pin the count-only contract; production
+/// search status already flows through [`search_finished_status_for_view`].
+#[cfg(test)]
 pub(super) fn search_finished_status(result_count: usize, dirty: bool) -> String {
     search_finished_status_with_query(false, result_count, dirty)
 }
 
-/// Query-aware form of [`search_finished_status`].
+/// Compose the confirmed-search status from explicit query/count inputs.
 ///
 /// The re-edit hint is only meaningful while a confirmed query exists. Once
 /// Backspace removes its last character, typed characters return to their
