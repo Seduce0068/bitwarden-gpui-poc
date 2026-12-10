@@ -151,6 +151,8 @@ pub(super) enum UiAction {
     CancelSearch,
     /// Discard the in-progress settings edit and leave the field.
     CancelSettingsEdit,
+    /// Re-read settings.json and re-display any load warning in the status.
+    RecheckSettingsWarning,
     InsertAuthText(String),
     InsertSearchText(String),
     /// Append printable text to an already-confirmed vault query.
@@ -716,6 +718,7 @@ pub(super) fn classify_key(ctx: &KeyContext<'_>) -> UiAction {
                 "5" => UiAction::AdjustClipboardRestore(1),
                 "6" => UiAction::AdjustClipboardRestore(-1),
                 "w" => UiAction::SaveSettings,
+                "r" => UiAction::RecheckSettingsWarning,
                 _ => UiAction::None,
             }
         }

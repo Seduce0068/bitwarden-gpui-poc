@@ -781,6 +781,7 @@ pub(super) fn settings_panel<'a>(
     editing: Option<SettingsField>,
     dirty: bool,
     scroll_handle: &'a ScrollHandle,
+    warning: Option<&str>,
 ) -> impl IntoElement + 'a {
     let server_url = settings.server_url.as_str();
     let email = settings.email.as_str();
@@ -821,6 +822,12 @@ pub(super) fn settings_panel<'a>(
                                 "未保存の変更はありません"
                             }
                         )),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(0xf9e2af))
+                        .child(crate::ui::logic::settings_warning_label(warning)),
                 )
                 .child(field_row(
                     "1  サーバー URL",

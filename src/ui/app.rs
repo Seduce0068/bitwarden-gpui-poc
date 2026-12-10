@@ -152,6 +152,13 @@ pub struct BitwardenApp {
     /// restore. Kept so an auth-side change can fill it without touching the
     /// renderer.
     pub(super) offline_restore_reason: Option<String>,
+    /// Persistent settings-load warning: a failed `load_detailed`, a future
+    /// schema marker, or unknown keys. Unlike `status` this survives the next
+    /// key press, so the settings panel can draw it through
+    /// [`crate::ui::logic::settings_warning_label`] and a dedicated key can
+    /// re-display it through [`Self::recheck_settings_warning`]. Key wiring and
+    /// panel drawing live in `keys.rs` / `render.rs` (outside this write scope).
+    pub(super) settings_warning: Option<String>,
     pub(super) clipboard: crate::ui::clipboard::ClipboardState,
     pub(super) last_activity: std::time::Instant,
     pub focus_handle: FocusHandle,
@@ -984,6 +991,30 @@ pub(super) fn clamp_panel_scroll_offset(current: f32, max: f32, delta: isize) ->
     (current + PANEL_SCROLL_ROW_PX * delta as f32).clamp(0.0, normalized_panel_scroll_max(max))
 }
 
+/// Collect the settings-load notices shared by startup and re-check.
+///
+/// `load_detailed` failures (other than the expected first-run `NotFound`) and
+/// `load_advisories` (future schema / unknown keys) are the two warning sources.
+/// Keeping the collection in one place makes the persistent warning and the
+/// re-display path agree on exactly the same text as the original startup
+/// status, so no established wording changes.
+fn collect_settings_notices(
+    path: Option<&std::path::Path>,
+    load_error: Option<&crate::settings::SettingsLoadError>,
+) -> Vec<String> {
+    let mut notices = Vec::new();
+    if let Some(error) = load_error {
+        // No config directory / no file yet is a supported first-run case.
+        if !matches!(error, crate::settings::SettingsLoadError::NotFound) {
+            notices.push(error.message().to_string());
+        }
+    }
+    if let Some(path) = path {
+        notices.extend(crate::settings::load_advisories(path));
+    }
+    notices
+}
+
 impl BitwardenApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let path = Settings::default_path();
@@ -993,24 +1024,15 @@ impl BitwardenApp {
             Some(path) => Settings::load_detailed(path),
             None => Ok(Settings::default()),
         };
-        let mut notices: Vec<String> = Vec::new();
-        match &loaded {
-            Err(crate::settings::SettingsLoadError::NotFound) => {}
-            Err(error) => notices.push(error.message().to_string()),
-            Ok(_) => {}
-        }
-        if let Some(path) = path.as_ref() {
-            notices.extend(crate::settings::load_advisories(path));
-        }
-        let load_notice = if notices.is_empty() {
-            None
-        } else {
-            Some(notices.join(" / "))
-        };
+        let notices = collect_settings_notices(path.as_deref(), loaded.as_ref().err());
+        // The warning is stored as well as shown once, so it survives the next
+        // key press (which replaces `status`) and can be re-displayed.
+        let load_notice = crate::ui::logic::settings_warning_text(&notices);
         let settings = loaded.unwrap_or_default();
         let mut this = Self {
             screen: Screen::Locked,
             status: load_notice
+                .clone()
                 .map(|notice| {
                     format!("{notice} / Enter: ログイン / m: モック / Esc: 終了 / {FOCUS_RECOVERY_HINT}")
                 })
@@ -1035,6 +1057,7 @@ impl BitwardenApp {
             edit_snapshot: None,
             offline_restore: false,
             offline_restore_reason: None,
+            settings_warning: load_notice,
             clipboard: crate::ui::clipboard::ClipboardState::new(),
             last_activity: std::time::Instant::now(),
             focus_handle: cx.focus_handle(),
@@ -1192,6 +1215,32 @@ impl BitwardenApp {
             },
         )
         .detach();
+    }
+
+    /// Re-evaluate the settings file and re-display its load warning.
+    ///
+    /// The startup warning used to live only in `status`, so the first key press
+    /// erased it with no way to see it again. This is the app-side half of the
+    /// fix: it refreshes [`Self::settings_warning`] (which the settings panel
+    /// can draw persistently) and publishes it back to `status` on demand.
+    /// Wiring a dedicated key belongs to `keys.rs`, which is outside this write
+    /// scope; the status wording is shared with startup through
+    /// [`crate::ui::logic::settings_warning_text`]. In-memory edits are left
+    /// untouched and the unsaved marker is kept.
+    pub(super) fn recheck_settings_warning(&mut self, cx: &mut Context<Self>) {
+        let path = Settings::default_path();
+        let load_error = path
+            .as_ref()
+            .and_then(|path| Settings::load_detailed(path).err());
+        let notices = collect_settings_notices(path.as_deref(), load_error.as_ref());
+        self.settings_warning = crate::ui::logic::settings_warning_text(&notices);
+        self.status = match self.settings_warning.as_deref() {
+            Some(warning) => {
+                crate::ui::logic::settings_warning_status(warning, self.settings_dirty)
+            }
+            None => status_with_unsaved("設定ファイルに警告はありません", self.settings_dirty),
+        };
+        cx.notify();
     }
 
     /// Latch the persistent offline-restore state from the login status.
@@ -2975,6 +3024,16 @@ mod tests {
             unsaved_panel_exit_status_for(Panel::Audit, Panel::Vault, true),
             None
         );
+    }
+
+    #[::core::prelude::v1::test]
+    fn collect_settings_notices_ignores_the_expected_first_run_case() {
+        use crate::settings::SettingsLoadError;
+
+        assert!(collect_settings_notices(None, None).is_empty());
+        assert!(collect_settings_notices(None, Some(&SettingsLoadError::NotFound)).is_empty());
+        let notices = collect_settings_notices(None, Some(&SettingsLoadError::ParseFailed));
+        assert_eq!(notices, vec![SettingsLoadError::ParseFailed.message()]);
     }
 
     #[::core::prelude::v1::test]

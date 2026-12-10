@@ -607,6 +607,7 @@ impl Render for BitwardenApp {
                 self.editing,
                 self.settings_dirty,
                 &self.settings_scroll_handle,
+                self.settings_warning.as_deref(),
             )
             .into_any_element(),
             (Screen::Unlocked, _) => self.render_unlocked(cx).into_any_element(),

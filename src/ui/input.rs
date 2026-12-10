@@ -1191,6 +1191,7 @@ impl BitwardenApp {
             }
             UiAction::SaveSettings => self.save_settings(cx),
             UiAction::DiscardSettings => self.discard_settings(cx),
+            UiAction::RecheckSettingsWarning => self.recheck_settings_warning(cx),
             UiAction::FocusAuditItem(id) => self.focus_audit_item(&id, cx),
             UiAction::AdjustThreshold(delta) => {
                 let before = self.settings.thresholds;

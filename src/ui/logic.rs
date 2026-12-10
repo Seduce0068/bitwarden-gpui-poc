@@ -387,6 +387,52 @@ pub(super) fn offline_restore_header_label(offline: bool, reason: Option<&str>) 
     }
 }
 
+/// Prefix used when a settings-load warning is re-displayed in the status bar.
+pub(super) const SETTINGS_WARNING_STATUS_PREFIX: &str = "設定警告: ";
+
+/// Join settings-load notices into the one persistent warning string.
+///
+/// Startup and `discard_settings` collect the same two kinds of notice: a
+/// `Settings::load_detailed` failure and the `load_advisories` for a future
+/// schema marker or unknown keys. Routing both through this pure joiner keeps
+/// the wording identical and lets callers *store* the result instead of only
+/// writing a transient status. `None` means there is nothing to warn about.
+/// Kept pure so the contract can be tested without a GPUI window.
+pub(super) fn settings_warning_text(notices: &[String]) -> Option<String> {
+    let joined = notices.join(" / ");
+    if crate::ui::text::is_visually_empty(&joined) {
+        None
+    } else {
+        Some(joined)
+    }
+}
+
+/// Persistent label for the settings warning, for a settings-panel row.
+///
+/// Mirrors [`offline_restore_header_label`]: unlike `status`, this stays on
+/// screen after the first key press, so an unreadable config file, a future
+/// schema or an unknown key is not silently lost. The drawing call site lives
+/// in `render.rs` (outside the current write scope); this is the pure composer
+/// it consumes. `None` or an invisible-only notice yields an empty label, so a
+/// caller can append it unconditionally without leaving a dangling separator.
+pub(super) fn settings_warning_label(notice: Option<&str>) -> String {
+    match notice.filter(|text| !crate::ui::text::is_visually_empty(text)) {
+        Some(notice) => format!("[設定警告: {notice}]"),
+        None => String::new(),
+    }
+}
+
+/// Status used when the persistent warning is re-displayed on demand.
+///
+/// The unsaved marker is composed in the same way as every other status, so an
+/// in-memory edit is never hidden by a warning re-check.
+pub(super) fn settings_warning_status(notice: &str, dirty: bool) -> String {
+    crate::ui::text::status_with_unsaved(
+        &format!("{SETTINGS_WARNING_STATUS_PREFIX}{notice}"),
+        dirty,
+    )
+}
+
 /// Status text for a clipboard copy.
 ///
 /// Restoration is only promised when the pre-copy contents were readable:
@@ -935,6 +981,44 @@ mod tests {
         ] {
             assert_eq!(offline_restore_from_login_status(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn settings_warning_text_joins_notices_and_drops_invisible_only_input() {
+        assert_eq!(settings_warning_text(&[]), None);
+        assert_eq!(
+            settings_warning_text(&["設定ファイルが破損しています".into()]).as_deref(),
+            Some("設定ファイルが破損しています")
+        );
+        assert_eq!(
+            settings_warning_text(&[
+                "未来のバージョン".into(),
+                "未知の設定キーは無視されます: x".into(),
+            ])
+            .as_deref(),
+            Some("未来のバージョン / 未知の設定キーは無視されます: x")
+        );
+        // A value that renders no glyph must not produce a warning label.
+        assert_eq!(settings_warning_text(&["  \u{200b} ".into()]), None);
+    }
+
+    #[test]
+    fn settings_warning_label_and_status_keep_the_established_wording() {
+        assert_eq!(SETTINGS_WARNING_STATUS_PREFIX, "設定警告: ");
+        assert_eq!(settings_warning_label(None), "");
+        assert_eq!(settings_warning_label(Some("  \u{200b} ")), "");
+        assert_eq!(
+            settings_warning_label(Some("設定ファイルが破損しています")),
+            "[設定警告: 設定ファイルが破損しています]"
+        );
+        assert_eq!(
+            settings_warning_status("設定ファイルが破損しています", false),
+            "設定警告: 設定ファイルが破損しています"
+        );
+        assert_eq!(
+            settings_warning_status("設定ファイルが破損しています", true),
+            "設定警告: 設定ファイルが破損しています | [未保存の設定変更があります]"
+        );
     }
 
     #[test]

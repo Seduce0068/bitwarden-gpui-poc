@@ -171,10 +171,14 @@ impl BitwardenApp {
         if let Some(path) = Settings::default_path() {
             notices.extend(crate::settings::load_advisories(&path));
         }
-        self.status = if notices.is_empty() {
-            "未保存の設定変更を破棄しました（保存済みの設定に戻しました）".to_string()
-        } else {
-            notices.join(" / ")
+        // Keep the warning as persistent state, not just as this one status:
+        // the next key action replaces `status`, so without the stored copy the
+        // same future-schema / unknown-key notice would vanish unrepeatably.
+        let warning = crate::ui::logic::settings_warning_text(&notices);
+        self.settings_warning = warning.clone();
+        self.status = match warning {
+            Some(warning) => warning,
+            None => "未保存の設定変更を破棄しました（保存済みの設定に戻しました）".to_string(),
         };
         cx.notify();
     }
