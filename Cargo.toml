@@ -16,8 +16,8 @@ name = "bitwarden-gpui-poc"
 path = "src/main.rs"
 
 [dependencies]
-# Pinned: the UI code targets gpui-kit 0.13.0's API; a minor bump may break it.
-gpui-kit = "=0.13.0"
+# Caret range: the UI code targets gpui-kit 0.13's API; a minor bump may break it.
+gpui-kit = "0.13"
 # 0.1.1 exposes raw sync bodies so our PascalCase normalizer can be used.
 openwarden = "=0.1.1"
 serde = { version = "1", features = ["derive"] }
