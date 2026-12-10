@@ -38,7 +38,7 @@ fn main() {
             ..Default::default()
         };
 
-        if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
+        let open_task = gpui_kit::open_window(options, cx, |window, cx| {
             let view = cx.new(BitwardenApp::new);
             // Gate the WM close request while the window and the app entity
             // are still alive. Returning false cancels the close, which keeps
@@ -54,12 +54,18 @@ fn main() {
             let focus_handle = view.read(cx).focus_handle.clone();
             focus_handle.focus(window, cx);
             view
-        }) {
-            eprintln!("ウィンドウを開けませんでした: {error:?}");
-            // No window exists, so `on_window_closed` can never fire.
-            cx.quit();
-            return;
-        }
+        });
+        // gpui-kit 0.13 made `open_window` asynchronous. Keep the previous
+        // failure behaviour (report, then quit) in the spawned task; dropping
+        // the task would cancel the window request.
+        cx.spawn(async move |cx| {
+            if let Err(error) = open_task.await {
+                eprintln!("ウィンドウを開けませんでした: {error:?}");
+                // No window exists, so `on_window_closed` can never fire.
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
 
         cx.activate(true);
     });
