@@ -98,24 +98,132 @@ impl core::fmt::Debug for AuthConfig {
     }
 }
 
+/// Payload of the `Detail` [`AuthError`] variants.
+///
+/// It looks like a `String` to every caller — `From<&str>` / `From<String>`
+/// build a text-only value, `Deref<Target = str>` exposes all `str` methods,
+/// and `PartialEq<str>` compares the rendered text — so the exhaustive matches
+/// in `src/ui/login_flow.rs` and every existing status string stay unchanged.
+/// Unlike a bare `String`, it can also carry the original [`BoxedCause`], which
+/// lets the two `From` conversions move a typed error chain across the UI
+/// boundary instead of flattening it to text. The cause is diagnostic context:
+/// it never changes the family message, the status text or equality.
+#[derive(Debug)]
+pub struct AuthDetail {
+    text: String,
+    cause: Option<BoxedCause>,
+}
+
+impl AuthDetail {
+    /// Keep both the rendering and the typed cause of an `AppError` cause.
+    fn from_cause(cause: BoxedCause) -> Self {
+        Self {
+            text: cause.to_string(),
+            cause: Some(cause),
+        }
+    }
+
+    /// Keep an explicitly composed status text together with a typed cause.
+    ///
+    /// Used when the text is assembled from several failures (a failed cache
+    /// fallback plus the discarded live-sync cause): the UI keeps seeing the
+    /// exact same string while the original cause stays reachable.
+    fn with_cause(text: impl Into<String>, cause: BoxedCause) -> Self {
+        Self {
+            text: text.into(),
+            cause: Some(cause),
+        }
+    }
+
+    /// The exact text shown in the status bar.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// Recover the cause for the reverse conversion. Text-only details become
+    /// a `BoxedCause::text`, so the family still has a reachable `source()`.
+    fn into_cause(self) -> BoxedCause {
+        let Self { text, cause } = self;
+        cause.unwrap_or_else(|| BoxedCause::text(text))
+    }
+
+    /// The retained cause, exposed through `AuthError::source()`.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause.as_ref().map(BoxedCause::as_error)
+    }
+}
+
+impl Clone for AuthDetail {
+    fn clone(&self) -> Self {
+        // `BoxedCause::clone` preserves the chain's text but not its concrete
+        // type, so cloning a typed detail matches the old text-only payload.
+        Self {
+            text: self.text.clone(),
+            cause: self.cause.clone(),
+        }
+    }
+}
+
+impl From<String> for AuthDetail {
+    fn from(text: String) -> Self {
+        Self { text, cause: None }
+    }
+}
+
+impl From<&str> for AuthDetail {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            cause: None,
+        }
+    }
+}
+
+impl From<BoxedCause> for AuthDetail {
+    fn from(cause: BoxedCause) -> Self {
+        Self::from_cause(cause)
+    }
+}
+
+impl core::ops::Deref for AuthDetail {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl core::fmt::Display for AuthDetail {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl PartialEq<str> for AuthDetail {
+    fn eq(&self, other: &str) -> bool {
+        self.text == other
+    }
+}
+
 /// Errors the authentication layer can report.
 ///
 /// Most variants stay cheap to copy so the UI can match and format them
-/// directly. Six variants (the `Detail` ones) plus [`Self::OtherDetail`] own a
-/// `String`: a cause-carrying `AppError` cannot stay `Copy` while its rendered
-/// detail is surfaced in the status bar, so those variants retain the text
-/// that would otherwise be dropped by [`From<AppError> for AuthError`]. The
-/// typed cause itself stays in [`AppError`] and is reachable through
-/// `Error::source()` for callers that convert before the UI boundary; after
-/// conversion only the rendered detail survives in the small enum.
+/// directly. Six variants (the `Detail` ones) plus [`Self::OtherDetail`] own an
+/// owned payload: a cause-carrying `AppError` cannot stay `Copy` while its
+/// rendered detail is surfaced in the status bar. The `Detail` payload is an
+/// [`AuthDetail`], which retains both the text for the status bar and the
+/// original typed [`BoxedCause`], so a round trip through
+/// [`From<AuthError> for AppError`] no longer drops the cause chain.
+/// [`Self::OtherDetail`] still owns a plain `String` because
+/// `AppError::CacheInsecureMode` has structured modes, not a cause chain.
 #[derive(Clone, Debug)]
 pub enum AuthError {
     /// A required field was empty.
     MissingField(&'static str),
     /// The server URL is not a valid HTTPS base URL.
     InvalidServerUrl,
-    /// The URL was rejected with a cause; keeps its detail for the status bar.
-    InvalidServerUrlDetail(String),
+    /// The URL was rejected with a cause; keeps its detail and typed cause.
+    InvalidServerUrlDetail(AuthDetail),
     /// The server URL points at a blocked metadata service: a link-local
     /// address, a known metadata host, or a metadata address embedded in a
     /// wildcard-DNS name (including non-link-local endpoints such as
@@ -125,25 +233,25 @@ pub enum AuthError {
     InvalidEmail,
     /// The client could not be built.
     ClientSetup,
-    /// The client setup failed with a cause; keeps its detail for the status bar.
-    ClientSetupDetail(String),
+    /// The client setup failed with a cause; keeps its detail and typed cause.
+    ClientSetupDetail(AuthDetail),
     /// The prelogin call failed.
     Prelogin,
-    /// The prelogin call failed; keeps its detail for the status bar.
-    PreloginDetail(String),
+    /// The prelogin call failed; keeps its detail and typed cause.
+    PreloginDetail(AuthDetail),
     /// The API-key login failed.
     Login,
-    /// The API-key login failed; keeps the underlying detail for the status bar.
-    LoginDetail(String),
+    /// The API-key login failed; keeps the detail and typed cause.
+    LoginDetail(AuthDetail),
     /// The sync call failed.
     Sync,
     /// Sync failed and the offline cache could not be restored; keeps a
     /// composed detail so the original failure is not silently discarded.
-    SyncDetail(String),
+    SyncDetail(AuthDetail),
     /// The KDF policy rejected the account's settings.
     KdfRejected,
-    /// The KDF policy rejected the settings; keeps its detail for the status bar.
-    KdfRejectedDetail(String),
+    /// The KDF policy rejected the settings; keeps its detail and typed cause.
+    KdfRejectedDetail(AuthDetail),
     /// The login sequence did not finish within the allotted time.
     Timeout,
     /// A failure from another layer that this small enum cannot describe.
@@ -321,44 +429,52 @@ impl core::fmt::Display for AuthError {
     }
 }
 
-impl std::error::Error for AuthError {}
+impl std::error::Error for AuthError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        // A detail that crossed the UI boundary still exposes its typed cause.
+        // Text-only details have no `source()` until they are converted back to
+        // `AppError`, where `AuthDetail::into_cause` supplies a text cause.
+        match self {
+            Self::InvalidServerUrlDetail(detail)
+            | Self::ClientSetupDetail(detail)
+            | Self::PreloginDetail(detail)
+            | Self::LoginDetail(detail)
+            | Self::SyncDetail(detail)
+            | Self::KdfRejectedDetail(detail) => detail.source(),
+            _ => None,
+        }
+    }
+}
 
 /// Rebuild a cause-carrying `AppError` from the small UI enum.
 ///
-/// Known constraint: `AuthError`'s `Detail` variants own only a `String`, so a
-/// typed cause that crossed `From<AppError> for AuthError` returns as
-/// `BoxedCause::text()`. The family variant, the rendered detail and a reachable
-/// `Error::source()` are preserved; the concrete cause type is not. Adding a
-/// `BoxedCause`-holding `AuthError` variant would also require updating the
-/// exhaustive `AuthError` matches in `src/ui/login_flow.rs`, which is outside
-/// this change's file scope. The text-preserving round trip is pinned by
-/// `typed_cause_is_flattened_to_text_at_the_auth_ui_boundary`.
+/// The `Detail` variants hold an [`AuthDetail`], so a typed cause that crossed
+/// `From<AppError> for AuthError` is moved back into the matching `*Cause`
+/// variant instead of being rebuilt as `BoxedCause::text()`. Text-only details
+/// (constructed from a `String` in the UI layer) still produce a text cause,
+/// so the family and its reachable `Error::source()` are preserved either way.
+/// The round trip is pinned by
+/// `typed_cause_survives_the_auth_ui_boundary_round_trip`.
 impl From<AuthError> for AppError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::MissingField(field) => Self::MissingField(field),
             AuthError::InvalidServerUrl => Self::InvalidServerUrl,
             AuthError::InvalidServerUrlDetail(detail) => {
-                Self::InvalidServerUrlCause(BoxedCause::text(detail.clone()))
+                Self::InvalidServerUrlCause(detail.into_cause())
             }
             AuthError::BlockedServerUrl => Self::BlockedServerUrl,
             AuthError::InvalidEmail => Self::InvalidEmail,
             AuthError::ClientSetup => Self::ClientSetup,
-            AuthError::ClientSetupDetail(detail) => {
-                Self::ClientSetupCause(BoxedCause::text(detail.clone()))
-            }
+            AuthError::ClientSetupDetail(detail) => Self::ClientSetupCause(detail.into_cause()),
             AuthError::Prelogin => Self::Prelogin,
-            AuthError::PreloginDetail(detail) => {
-                Self::PreloginCause(BoxedCause::text(detail.clone()))
-            }
+            AuthError::PreloginDetail(detail) => Self::PreloginCause(detail.into_cause()),
             AuthError::Login => Self::Login,
-            AuthError::LoginDetail(detail) => Self::LoginCause(BoxedCause::text(detail.clone())),
+            AuthError::LoginDetail(detail) => Self::LoginCause(detail.into_cause()),
             AuthError::Sync => Self::Sync,
-            AuthError::SyncDetail(detail) => Self::SyncCause(BoxedCause::text(detail.clone())),
+            AuthError::SyncDetail(detail) => Self::SyncCause(detail.into_cause()),
             AuthError::KdfRejected => Self::KdfRejected,
-            AuthError::KdfRejectedDetail(detail) => {
-                Self::KdfRejectedCause(BoxedCause::text(detail.clone()))
-            }
+            AuthError::KdfRejectedDetail(detail) => Self::KdfRejectedCause(detail.into_cause()),
             AuthError::Timeout => Self::Timeout,
             AuthError::Other(text) => Self::Other(text.to_string()),
             AuthError::OtherDetail(detail) => Self::Other(detail.clone()),
@@ -368,8 +484,9 @@ impl From<AuthError> for AppError {
 
 impl From<AppError> for AuthError {
     fn from(error: AppError) -> Self {
-        // The `Detail` variants keep the rendered cause text for the status bar.
-        // Other families still map to their plain sibling, matching the
+        // The `Detail` variants keep both the rendered cause text for the
+        // status bar and the typed `BoxedCause` for `Error::source()`. Other
+        // families still map to their plain sibling, matching the
         // `AppError::PartialEq` rule that a cause is diagnostic context only.
         match error {
             AppError::MissingField(field) => AuthError::MissingField(field),
@@ -377,28 +494,35 @@ impl From<AppError> for AuthError {
             // The URL parser's message used to vanish here: keep it in a detail
             // variant so `status_message()` can show why the URL was rejected.
             AppError::InvalidServerUrlCause(cause) => {
-                AuthError::InvalidServerUrlDetail(cause.to_string())
+                AuthError::InvalidServerUrlDetail(AuthDetail::from(cause))
             }
             AppError::BlockedServerUrl => AuthError::BlockedServerUrl,
             AppError::InvalidEmail => AuthError::InvalidEmail,
             AppError::ClientSetup => AuthError::ClientSetup,
-            AppError::ClientSetupCause(cause) => AuthError::ClientSetupDetail(cause.to_string()),
+            AppError::ClientSetupCause(cause) => {
+                AuthError::ClientSetupDetail(AuthDetail::from(cause))
+            }
             AppError::Prelogin => AuthError::Prelogin,
-            AppError::PreloginCause(cause) => AuthError::PreloginDetail(cause.to_string()),
+            AppError::PreloginCause(cause) => AuthError::PreloginDetail(AuthDetail::from(cause)),
             AppError::Login => AuthError::Login,
             // Keep the rendered detail of a cause-carrying login failure: the
             // `Copy`-era conversion used to drop it and show only a generic
-            // status. `AppError` still owns the typed cause for `source()`.
-            AppError::LoginCause(cause) => AuthError::LoginDetail(cause.to_string()),
+            // status. The typed reason now survives as well.
+            AppError::LoginCause(cause) => AuthError::LoginDetail(AuthDetail::from(cause)),
             // A malformed sync body (e.g. unexpected key casing) is a sync
             // failure, not an unexpected error, and must be retryable with `r`.
             AppError::Sync => AuthError::Sync,
-            AppError::SyncCause(cause) => AuthError::SyncDetail(cause.to_string()),
-            AppError::InvalidLogin(text) | AppError::InvalidLoginCause(text, _) => {
-                AuthError::SyncDetail(text.clone())
+            AppError::SyncCause(cause) => AuthError::SyncDetail(AuthDetail::from(cause)),
+            // The raw detail is what the status bar has always shown; keep it
+            // as the rendering and retain the parse cause alongside it.
+            AppError::InvalidLogin(text) => AuthError::SyncDetail(AuthDetail::from(text)),
+            AppError::InvalidLoginCause(text, cause) => {
+                AuthError::SyncDetail(AuthDetail::with_cause(text, cause))
             }
             AppError::KdfRejected => AuthError::KdfRejected,
-            AppError::KdfRejectedCause(cause) => AuthError::KdfRejectedDetail(cause.to_string()),
+            AppError::KdfRejectedCause(cause) => {
+                AuthError::KdfRejectedDetail(AuthDetail::from(cause))
+            }
             AppError::Timeout => AuthError::Timeout,
             // A structured permission failure can reach this boundary without
             // going through `cache_restore_failure`. Keep the observed mode by
@@ -1232,9 +1356,10 @@ fn user_id_from_client_id(client_id: &str) -> &str {
 /// preserved verbatim when there is no sync cause.
 ///
 /// Current constraint: only the *first* [`std::error::Error::source()`] level
-/// of `cause` is rendered. A nested inner cause is not flattened further, so
-/// its text may still be absent from the status bar. A cause that yields no
-/// text at all leaves the fallback message unchanged.
+/// of `cause` is rendered in the status text. A nested inner cause is not
+/// flattened further there, although the whole typed chain is now retained in
+/// the [`AuthDetail`] payload and restored on conversion back to `AppError`.
+/// A cause that yields no text at all leaves the fallback message unchanged.
 ///
 /// Scope: this function is the **only** consumer of the discarded sync cause,
 /// and it runs only when the cache restore also fails. On a *successful*
@@ -1275,7 +1400,13 @@ fn sync_fallback_failure(fallback: AuthError, cause: Option<AppError>) -> AuthEr
     } else {
         format!("{reason}（{detail}）")
     };
-    AuthError::SyncDetail(detail)
+    // Keep the discarded `AppError` itself, not only its rendered text: the
+    // composed status stays byte-for-byte identical while the typed cause is
+    // restored by `AppError::from` later on.
+    AuthError::SyncDetail(AuthDetail::with_cause(
+        detail,
+        crate::error::BoxedCause::new(cause),
+    ))
 }
 
 async fn authenticate_inner(
@@ -1294,9 +1425,10 @@ async fn authenticate_inner(
         return Err(AuthError::BlockedServerUrl);
     }
     // Box the concrete errors with `new()` so the `AppError` created here keeps
-    // their typed source chain. `AuthError::from` then renders that cause into
-    // an `InvalidServerUrlDetail` / `ClientSetupDetail` for the status bar: the
-    // detail reaches the UI, but the typed chain stops at the `AuthError` boundary.
+    // their typed source chain. `AuthError::from` moves that cause into an
+    // `InvalidServerUrlDetail` / `ClientSetupDetail` (`AuthDetail`) for the
+    // status bar, so neither the rendered detail nor the typed chain is lost
+    // at the UI boundary.
     let urls = ServerUrls::self_hosted(config.server_url.trim()).map_err(|error| {
         AuthError::from(AppError::InvalidServerUrlCause(BoxedCause::new(error)))
     })?;

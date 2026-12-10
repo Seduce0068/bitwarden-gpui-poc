@@ -1677,10 +1677,11 @@ fn invalid_server_url_typed_cause_is_rendered_at_the_ui_boundary() {
         "{}",
         small.status_message()
     );
-    // The typed chain stops at the small enum: only its rendered detail is
-    // surfaced, which is exactly what the corrected authenticate_inner comment
-    // documents.
-    assert!(std::error::Error::source(&small).is_none());
+    // The small enum renders that detail for the status bar and now keeps the
+    // typed chain in its `AuthDetail` payload (see `AuthError::source()`), so
+    // the chain is still reachable after the boundary.
+    let small_source = std::error::Error::source(&small).expect("typed cause kept by AuthError");
+    assert_eq!(small_source.to_string(), "dns failure");
 }
 
 #[test]
@@ -1895,12 +1896,12 @@ fn sync_fallback_flattens_only_the_first_source_level() {
 #[test]
 fn empty_detail_variants_do_not_add_empty_parentheses() {
     let cases = [
-        AuthError::InvalidServerUrlDetail(String::new()),
-        AuthError::ClientSetupDetail(String::new()),
-        AuthError::PreloginDetail(String::new()),
-        AuthError::LoginDetail(String::new()),
-        AuthError::SyncDetail(String::new()),
-        AuthError::KdfRejectedDetail(String::new()),
+        AuthError::InvalidServerUrlDetail(String::new().into()),
+        AuthError::ClientSetupDetail(String::new().into()),
+        AuthError::PreloginDetail(String::new().into()),
+        AuthError::LoginDetail(String::new().into()),
+        AuthError::SyncDetail(String::new().into()),
+        AuthError::KdfRejectedDetail(String::new().into()),
     ];
     for error in cases {
         let status = error.status_message();
@@ -3139,7 +3140,7 @@ fn sync_detail_round_trips_through_app_error_with_its_cause() {
     use crate::error::AppError;
 
     const DETAIL: &str = "sync: unexpected key casing";
-    let small = AuthError::SyncDetail(DETAIL.to_string());
+    let small = AuthError::SyncDetail(DETAIL.to_string().into());
     assert_eq!(small.message(), AuthError::Sync.message());
     assert_eq!(
         small,
@@ -3168,7 +3169,7 @@ fn sync_detail_round_trips_through_app_error_with_its_cause() {
         format!("同期に失敗しました（{DETAIL}）")
     );
 
-    let empty = AppError::from(AuthError::SyncDetail(String::new()));
+    let empty = AppError::from(AuthError::SyncDetail(String::new().into()));
     assert!(matches!(empty, AppError::SyncCause(_)));
     assert!(std::error::Error::source(&empty).is_some());
 }
@@ -3919,8 +3920,10 @@ fn prelogin_cause_converts_forward_to_prelogin_detail() {
         small.status_message(),
         format!("{}（{DETAIL}）", AuthError::Prelogin.message())
     );
-    // The small enum owns only text: the typed cause stops at this boundary.
-    assert!(std::error::Error::source(&small).is_none());
+    // The typed cause survives inside `AuthDetail` and is exposed through
+    // `AuthError::source()`, not just after converting back to `AppError`.
+    let small_source = std::error::Error::source(&small).expect("typed cause kept by AuthError");
+    assert_eq!(small_source.to_string(), DETAIL);
 
     // Converting back restores a cause-carrying AppError with the same text.
     let restored = AppError::from(small);
@@ -4556,17 +4559,16 @@ fn detail_variants_convert_forward_to_their_cause_app_error_arms() {
 }
 
 #[test]
-fn typed_cause_is_flattened_to_text_at_the_auth_ui_boundary() {
+fn typed_cause_survives_the_auth_ui_boundary_round_trip() {
     use crate::error::{AppError, BoxedCause};
 
-    // Known PoC constraint: `AuthError`'s `Detail` variants own only a `String`.
-    // A typed cause therefore keeps its whole `source()` chain while the value
-    // is an `AppError`, but the reverse conversion rebuilds it as
-    // `BoxedCause::text()`: the rendered detail and the family survive, the
-    // concrete type and the nested chain do not. Preserving the type would need
-    // a new `BoxedCause`-holding `AuthError` variant plus edits to the exhaustive
-    // `AuthError` matches in `src/ui/login_flow.rs`, outside this change's file
-    // scope. Pin the text-preserving behaviour instead of implying more.
+    // `AuthDetail` keeps the typed cause beside its rendered text, so every
+    // cause-carrying auth family moves its whole `source()` chain across the UI
+    // boundary and back. Status wording, family messages and the "cause is not
+    // identity" equality rule must stay byte-for-byte unchanged.
+    const OUTER: &str = "outer: HTTP 503";
+    const INNER: &str = "HTTP 503";
+
     #[derive(Debug)]
     struct Inner(&'static str);
     impl std::fmt::Display for Inner {
@@ -4589,38 +4591,148 @@ fn typed_cause_is_flattened_to_text_at_the_auth_ui_boundary() {
         }
     }
 
-    let app = AppError::SyncCause(BoxedCause::new(Outer(Inner("HTTP 503"))));
-    let typed = std::error::Error::source(&app).expect("typed source before the boundary");
-    assert_eq!(typed.to_string(), "outer: HTTP 503");
-    assert_eq!(
-        std::error::Error::source(typed)
-            .expect("nested chain before the boundary")
-            .to_string(),
-        "HTTP 503"
-    );
+    let cases = [
+        (
+            "invalid_server_url",
+            AppError::InvalidServerUrlCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::InvalidServerUrl,
+            AppError::InvalidServerUrl,
+            "サーバー URL が不正です（outer: HTTP 503）",
+        ),
+        (
+            "client_setup",
+            AppError::ClientSetupCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::ClientSetup,
+            AppError::ClientSetup,
+            "クライアントを初期化できませんでした（outer: HTTP 503）",
+        ),
+        (
+            "prelogin",
+            AppError::PreloginCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::Prelogin,
+            AppError::Prelogin,
+            "サーバー情報の取得に失敗しました（outer: HTTP 503）",
+        ),
+        (
+            "login",
+            AppError::LoginCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::Login,
+            AppError::Login,
+            "ログインに失敗しました（outer: HTTP 503）",
+        ),
+        (
+            "sync",
+            AppError::SyncCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::Sync,
+            AppError::Sync,
+            "同期に失敗しました（outer: HTTP 503）",
+        ),
+        (
+            "kdf_rejected",
+            AppError::KdfRejectedCause(BoxedCause::new(Outer(Inner(INNER)))),
+            AuthError::KdfRejected,
+            AppError::KdfRejected,
+            "KDF 設定がポリシーで拒否されました（outer: HTTP 503）",
+        ),
+    ];
+    assert_eq!(cases.len(), 6, "all six auth cause families are pinned");
 
-    let small = AuthError::from(app);
-    assert!(
-        matches!(&small, AuthError::SyncDetail(detail) if detail == "outer: HTTP 503"),
-        "the rendered detail must survive: {small:?}"
-    );
+    for (name, app, plain_auth, _plain_app, expected_status) in cases {
+        let typed = std::error::Error::source(&app)
+            .unwrap_or_else(|| panic!("{name}: missing AppError source"));
+        assert_eq!(typed.to_string(), OUTER, "{name}");
+        assert_eq!(
+            std::error::Error::source(typed)
+                .expect("{name}: nested AppError source")
+                .to_string(),
+            INNER,
+            "{name}"
+        );
+
+        // The reverse boundary now preserves the cause-carrying variant, so
+        // compare against that variant rather than its plain family sibling.
+        let expected_app = app.clone();
+        let small = AuthError::from(app);
+        assert_eq!(small, plain_auth, "{name}: cause is not identity");
+        assert_eq!(small.message(), plain_auth.message(), "{name}");
+        assert_eq!(small.status_message(), expected_status, "{name}");
+        let in_ui = std::error::Error::source(&small)
+            .unwrap_or_else(|| panic!("{name}: AuthError dropped the typed cause"));
+        assert_eq!(in_ui.to_string(), OUTER, "{name}");
+        assert_eq!(
+            std::error::Error::source(in_ui)
+                .expect("{name}: nested source inside AuthError")
+                .to_string(),
+            INNER,
+            "{name}"
+        );
+
+        let restored = AppError::from(small);
+        assert_eq!(
+            std::mem::discriminant(&restored),
+            std::mem::discriminant(&expected_app),
+            "{name}: wrong AppError variant after the round trip"
+        );
+        assert_eq!(
+            restored, expected_app,
+            "{name}: cause is still not identity"
+        );
+        assert_eq!(restored.message(), expected_app.message(), "{name}");
+        let cause = std::error::Error::source(&restored)
+            .unwrap_or_else(|| panic!("{name}: no source after the round trip"));
+        assert_eq!(cause.to_string(), OUTER, "{name}");
+        assert_eq!(
+            std::error::Error::source(cause)
+                .expect("{name}: nested chain lost after the round trip")
+                .to_string(),
+            INNER,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn text_only_auth_detail_still_round_trips_as_a_text_cause() {
+    use crate::error::AppError;
+
+    // A detail built by the UI (or composed by `sync_fallback_failure`) has no
+    // typed cause. `AuthDetail::into_cause` still gives it a reachable source
+    // with exactly the same text, so the old text-only behaviour is preserved.
+    let small = AuthError::SyncDetail("composed: cache（HTTP 503）".into());
+    assert_eq!(small, AuthError::Sync);
     assert!(std::error::Error::source(&small).is_none());
-
-    let restored = AppError::from(small);
-    assert!(
-        matches!(&restored, AppError::SyncCause(cause) if cause.to_string() == "outer: HTTP 503"),
-        "the detail must become the cause again: {restored:?}"
-    );
-    let flat = std::error::Error::source(&restored).expect("a cause after the round trip");
-    assert_eq!(flat.to_string(), "outer: HTTP 503");
-    assert!(
-        std::error::Error::source(flat).is_none(),
-        "the concrete nested cause is not recoverable from a String"
-    );
+    let app = AppError::from(small);
+    assert!(matches!(&app, AppError::SyncCause(_)));
+    let cause = std::error::Error::source(&app).expect("text cause");
+    assert_eq!(cause.to_string(), "composed: cache（HTTP 503）");
+    assert!(std::error::Error::source(cause).is_none());
+    let back = AuthError::from(app);
     assert_eq!(
-        restored,
-        AppError::Sync,
-        "cause is diagnostic, not identity"
+        back.status_message(),
+        "同期に失敗しました（composed: cache（HTTP 503））"
+    );
+    assert_eq!(back, AuthError::Sync);
+}
+
+#[test]
+fn cloning_a_typed_auth_detail_keeps_the_rendered_text() {
+    use crate::error::{AppError, BoxedCause};
+
+    // `AuthError` is `Clone`; `BoxedCause::clone` keeps the chain text but not
+    // its concrete type (error.rs). The status wording must still be identical.
+    let small = AuthError::from(AppError::LoginCause(BoxedCause::new(
+        std::io::Error::other("login transport"),
+    )));
+    let cloned = small.clone();
+    assert_eq!(cloned, small);
+    assert_eq!(cloned.message(), AuthError::Login.message());
+    assert_eq!(cloned.status_message(), small.status_message());
+    let restored = AppError::from(cloned);
+    assert_eq!(
+        std::error::Error::source(&restored)
+            .expect("text cause after cloning")
+            .to_string(),
+        "login transport"
     );
 }
 
