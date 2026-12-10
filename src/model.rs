@@ -116,7 +116,7 @@ pub(crate) use unicode_normalize::comparison_key;
 ///
 /// `Cc` is not whitespace (`str::trim()` alone keeps NUL and C1 controls), so
 /// it is listed explicitly. This is the per-character rule behind
-/// [`is_visually_empty`], which mirrors `crate::auth::credential_is_blank`.
+/// [`credential_is_blank`], which mirrors `crate::auth::credential_is_blank`.
 pub(crate) fn is_non_rendering_char(ch: char) -> bool {
     ch.is_whitespace() || ch.is_control() || crate::limits::is_format_character(ch)
 }
@@ -129,7 +129,7 @@ pub(crate) fn is_non_rendering_char(ch: char) -> bool {
 /// `visible_char_count`, so the item-name placeholder and the "n文字" label
 /// cannot disagree about which code points contribute a visible glyph. It is
 /// deliberately *not* the credential rule: a mark-only password or TOTP is
-/// still a present credential (see [`is_visually_empty`] and
+/// still a present credential (see [`credential_is_blank`] and
 /// `crate::auth::credential_is_blank`).
 pub(crate) fn is_invisible_identity_char(ch: char) -> bool {
     is_non_rendering_char(ch) || unicode_normalize::is_mark(ch)
@@ -145,7 +145,7 @@ pub(crate) fn is_invisible_identity_char(ch: char) -> bool {
 /// mark-only secret accepted by the auth side is not reported as "なし".
 /// Search, duplicate detection and the item-name placeholder use the stricter
 /// [`has_no_visible_identity`], which adds the mark-only case.
-pub(crate) fn is_visually_empty(value: &str) -> bool {
+pub(crate) fn credential_is_blank(value: &str) -> bool {
     value.chars().all(is_non_rendering_char)
 }
 
@@ -158,9 +158,9 @@ pub(crate) fn is_visually_empty(value: &str) -> bool {
 /// decoration. A mark-only query must not widen the result set the way a blank
 /// query does, and two mark-only names must not form a duplicate group. The
 /// UI's identifier placeholder relies on the same rule; credentials must use
-/// [`is_visually_empty`] instead.
+/// [`credential_is_blank`] instead.
 pub(crate) fn has_no_visible_identity(value: &str) -> bool {
-    if is_visually_empty(value) {
+    if credential_is_blank(value) {
         return true;
     }
     // NFKD keeps combining marks; `comparison_key` drops whitespace, `Cc` and
@@ -1097,7 +1097,7 @@ impl Vault {
     /// bare combining marks — matches nothing instead of every item.
     /// `has_no_visible_identity` is the shared rule used by search and
     /// duplicate detection; the TOTP badge uses the narrower
-    /// `is_visually_empty` check.
+    /// `credential_is_blank` check.
     pub fn view(&self, filter: &Filter, query: &str, sort: SortKey) -> Vec<&VaultItem> {
         let trimmed = query.trim();
         let needle = comparison_key(trimmed);

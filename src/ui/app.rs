@@ -3616,7 +3616,7 @@ mod tests {
         assert!(is_visually_empty(MARKS));
         assert!(crate::model::has_no_visible_identity(MARKS));
         assert!(!credential_is_blank(MARKS));
-        assert!(!crate::model::is_visually_empty(MARKS));
+        assert!(!crate::model::credential_is_blank(MARKS));
         assert!(!crate::auth::credential_is_blank(MARKS));
 
         // Identifier placeholder: a mark-only name is "(名称未設定)".

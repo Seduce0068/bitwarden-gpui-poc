@@ -4396,7 +4396,7 @@ fn mark_only_totp_field_is_present_but_not_usable_and_reports_no_totp() {
     // `is_valid_secret` rejects it and the audit emits NoTotp, not
     // TotpUninspectable.
     const MARK_ONLY: &str = "\u{0301}\u{0300}";
-    assert!(!crate::model::is_visually_empty(MARK_ONLY));
+    assert!(!crate::model::credential_is_blank(MARK_ONLY));
     assert!(crate::model::has_no_visible_identity(MARK_ONLY));
     assert!(!crate::totp::is_valid_secret(MARK_ONLY));
 
@@ -4578,7 +4578,7 @@ fn combining_marks_survive_visible_chars_but_invisible_characters_do_not() {
     // of that distinction matter for the audit assertions below. Use the Mn
     // subset for the identity rule so the premise needs no NFKD decomposition
     // of the Mc/Me fixtures.
-    assert!(!crate::model::is_visually_empty(COMBINING_MARKS));
+    assert!(!crate::model::credential_is_blank(COMBINING_MARKS));
     assert!(crate::model::has_no_visible_identity(
         "\u{0300}\u{0301}\u{0302}"
     ));
@@ -4695,7 +4695,7 @@ fn mark_only_names_are_reported_as_unnamed() {
     // visible base letter followed by a mark stays a real name.
     const MARKS: &str = "\u{0300}\u{0301}\u{0302}";
     const BASE_AND_MARK: &str = "Cafe\u{0301}";
-    assert!(!crate::model::is_visually_empty(MARKS));
+    assert!(!crate::model::credential_is_blank(MARKS));
     assert!(crate::model::has_no_visible_identity(MARKS));
     assert!(!crate::model::has_no_visible_identity(BASE_AND_MARK));
 

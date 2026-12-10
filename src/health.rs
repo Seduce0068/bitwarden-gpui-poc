@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::generator::{entropy_bits, Strength, DIGITS, LOWERCASE, SYMBOLS, UPPERCASE, WEAK_BITS};
 use crate::model::{
-    has_no_visible_identity, is_visually_empty, FingerprintVerify, ItemKind, Vault, VaultItem,
+    credential_is_blank, has_no_visible_identity, FingerprintVerify, ItemKind, Vault, VaultItem,
 };
 use crate::totp::is_valid_secret;
 // Layering note: `health` depends on `vault_sync` (the openwarden bridge)
@@ -846,11 +846,11 @@ pub fn has_usable_totp(item: &VaultItem) -> bool {
 /// visible content, however, has no secret at all: `is_valid_secret` rejects
 /// whitespace and Unicode `Cf` format characters alike, so reporting such a
 /// field as "present" would contradict the `NoTotp` finding and the
-/// `with_totp` counter. The shared `is_visually_empty` rule also covers `Cf`
+/// `with_totp` counter. The shared `credential_is_blank` rule also covers `Cf`
 /// mixed with whitespace, so the badge, the finding and the counter agree.
 pub fn has_totp_field(item: &VaultItem) -> bool {
     item.totp_secret()
-        .is_some_and(|secret| !is_visually_empty(secret))
+        .is_some_and(|secret| !credential_is_blank(secret))
 }
 
 /// Audit `vault` with `thresholds` at `now` (Unix seconds).
@@ -868,10 +868,10 @@ pub fn audit(vault: &Vault, thresholds: Thresholds, now: i64) -> Report {
         if let Some(password) = item.password() {
             // Blank-looking passwords have no guessable value, and undecryptable
             // ones are excluded from every password check (including reuse).
-            // Share the model's `is_visually_empty` rule with the name/card/URI/
+            // Share the model's `credential_is_blank` rule with the name/card/URI/
             // TOTP checks so whitespace, Cc controls and Unicode `Cf` cannot
             // register a phantom reuse match or hide a real one behind a count.
-            if !is_visually_empty(password) && !is_undecryptable_password(password) {
+            if !credential_is_blank(password) && !is_undecryptable_password(password) {
                 passwords
                     .entry(crate::limits::visible_key(password))
                     .or_default()
@@ -977,7 +977,7 @@ fn audit_item(
         // Share the model's visibility rule with the name/TOTP/search paths:
         // `trim()` alone keeps NUL, DEL, C1 controls and zero-width spaces, so
         // such a number looked present instead of being reported as missing.
-        crate::model::ItemData::Card(card) if is_visually_empty(&card.number) => {
+        crate::model::ItemData::Card(card) if credential_is_blank(&card.number) => {
             findings.push(Finding::NoCardNumber);
         }
         crate::model::ItemData::SshKey(key) => match key.verify_fingerprint() {
@@ -994,13 +994,13 @@ fn audit_item(
 
     // A URI made only of whitespace, Cc controls or Cf format characters
     // renders nothing, so autofill cannot use it: share the model's
-    // `is_visually_empty` rule with the name/card/TOTP checks above instead of
+    // `credential_is_blank` rule with the name/card/TOTP checks above instead of
     // treating a zero-width-space URI as a present one. An undecryptable URI
     // still wins when it is the only visible entry.
     let uris: Vec<_> = item
         .uris()
         .iter()
-        .filter(|uri| !is_visually_empty(&uri.uri))
+        .filter(|uri| !credential_is_blank(&uri.uri))
         .collect();
     if item.kind() == ItemKind::Login && uris.is_empty() {
         findings.push(Finding::NoUri);

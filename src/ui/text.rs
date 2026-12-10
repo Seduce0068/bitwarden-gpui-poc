@@ -23,13 +23,13 @@ pub(super) fn is_visually_empty(value: &str) -> bool {
 /// Whether `value` is blank as a credential: the narrow rule.
 ///
 /// Only whitespace, Unicode `Cc` and `Cf` characters count as blank, matching
-/// [`crate::model::is_visually_empty`] and `crate::auth::credential_is_blank`.
+/// [`crate::model::credential_is_blank`] and `crate::auth::credential_is_blank`.
 /// A value made only of combining marks is a *present* credential here, even
 /// though [`is_visually_empty`] (the identifier placeholder) treats it as an
 /// absent identity. This is the predicate used by the password / TOTP detail
 /// labels and by the copy gate.
 pub(super) fn credential_is_blank(value: &str) -> bool {
-    crate::model::is_visually_empty(value)
+    crate::model::credential_is_blank(value)
 }
 
 /// Count code points that contribute a visible glyph, derived from the same

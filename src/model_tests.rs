@@ -3818,7 +3818,7 @@ fn format_only_query_does_not_match_every_item() {
 
 #[test]
 fn invisible_only_names_and_needles_share_the_view_rule() {
-    // `is_visually_empty` (model.rs:110-114) is the shared "no visible content"
+    // `credential_is_blank` (model.rs:110-114) is the shared "no visible content"
     // rule. Needles and names made only of whitespace + Unicode Cf must be
     // blank everywhere, including Cf separated by *internal* whitespace:
     // checking only `comparison_key().is_empty()` left a single space in the
@@ -3833,11 +3833,11 @@ fn invisible_only_names_and_needles_share_the_view_rule() {
         "\u{ad} \u{200f}",
     ];
     for value in invisible {
-        assert!(super::is_visually_empty(value), "{value:?}");
+        assert!(super::credential_is_blank(value), "{value:?}");
     }
-    assert!(!super::is_visually_empty("GitHub"));
+    assert!(!super::credential_is_blank("GitHub"));
     assert!(
-        !super::is_visually_empty("\u{200b}GitHub"),
+        !super::credential_is_blank("\u{200b}GitHub"),
         "visible letters remain"
     );
 
@@ -3904,7 +3904,7 @@ fn cf_free_key_is_shared_by_search_duplicates_and_sort() {
     let plain_name = "GitHub";
     assert_eq!(comparison_key(cf_name), comparison_key(plain_name));
     assert_eq!(comparison_key(cf_name), "github");
-    assert!(!super::is_visually_empty(cf_name));
+    assert!(!super::credential_is_blank(cf_name));
 
     let mut vault = Vault::new();
     // Insert the plain spelling first: sorting must follow the folded key and
@@ -3994,35 +3994,35 @@ fn item_data_debug_pins_the_empty_totp_branch() {
 
 #[test]
 fn control_characters_only_values_are_visually_empty_like_auth_credentials() {
-    // `is_visually_empty` (model.rs:110-114) now includes `Cc` through
+    // `credential_is_blank` (model.rs:110-114) now includes `Cc` through
     // `char::is_control`, matching `credential_is_blank` in auth. NUL, DEL and
     // the C1 controls are not whitespace, so the old whitespace + Cf rule
     // treated a Cc-only name / TOTP value as present.
     for control in ['\u{0}', '\u{1}', '\u{1f}', '\u{7f}', '\u{80}', '\u{9f}'] {
         let value = control.to_string();
         assert!(
-            super::is_visually_empty(&value),
+            super::credential_is_blank(&value),
             "Cc U+{:04X} must be invisible",
             control as u32
         );
         // Cc mixed with whitespace and Cf is still invisible on the shared rule.
         let mixed = format!(" \u{200b}{control}\t");
         assert!(
-            super::is_visually_empty(&mixed),
+            super::credential_is_blank(&mixed),
             "mixed Cc U+{:04X} must be invisible",
             control as u32
         );
         // One visible character makes the value present again.
-        assert!(!super::is_visually_empty(&format!("{control}GitHub")));
+        assert!(!super::credential_is_blank(&format!("{control}GitHub")));
     }
     // Controls: the pre-existing halves of the rule still hold.
-    assert!(super::is_visually_empty(" \t\n \u{200b}"));
-    assert!(!super::is_visually_empty("GitHub"));
+    assert!(super::credential_is_blank(" \t\n \u{200b}"));
+    assert!(!super::credential_is_blank("GitHub"));
 }
 
 #[test]
 fn control_only_names_and_needles_share_the_search_and_duplicate_rules() {
-    // `is_visually_empty` (model.rs:110-114) includes `Cc`. The earlier Cf-only
+    // `credential_is_blank` (model.rs:110-114) includes `Cc`. The earlier Cf-only
     // suites cover search and duplicates separately; this test drives the
     // combined path with Cc-only values so the two consumers cannot drift.
     let controls = ["\u{0}", "\u{1}\u{1f}", "\u{7f}", "\u{80}", "\u{9f}"];
@@ -4093,7 +4093,7 @@ fn control_only_names_and_needles_share_the_search_and_duplicate_rules() {
 fn comparison_key_drops_embedded_control_characters() {
     // `comparison_key` (model.rs:46-96) drops `Cc` like it already dropped
     // `Cf`: a literal NUL or C1 control inside a name must not split an
-    // otherwise identical search or duplicate pair. `is_visually_empty`
+    // otherwise identical search or duplicate pair. `credential_is_blank`
     // (model.rs:110-114) still handles values made *only* of such characters.
     for control in ['\u{0}', '\u{1f}', '\u{7f}', '\u{80}', '\u{9f}'] {
         let with_cc = format!("Git{control}Hub");
@@ -4277,7 +4277,7 @@ fn plain_query_finds_a_saved_name_with_surrounding_whitespace() {
 }
 
 #[test]
-fn is_visually_empty_and_auth_credential_is_blank_agree_on_real_values() {
+fn model_and_auth_credential_is_blank_agree_on_real_values() {
     // The two rules are meant to be identical (model.rs:118-122 and
     // auth.rs:440-444). Call both real functions on the same inputs instead of
     // comparing their source, so a future divergence fails here.
@@ -4301,7 +4301,7 @@ fn is_visually_empty_and_auth_credential_is_blank_agree_on_real_values() {
         "\u{200b}p",
     ] {
         assert_eq!(
-            super::is_visually_empty(value),
+            super::credential_is_blank(value),
             crate::auth::credential_is_blank(value),
             "blank rules disagree for {value:?}"
         );
@@ -4728,14 +4728,14 @@ fn invisible_characters_in_non_name_haystack_fields_do_not_hide_search_hits() {
 #[test]
 fn mark_only_totp_value_is_present_for_the_badge_but_has_no_visible_identity() {
     // A bare combining mark is not whitespace, Cc or Cf, so the narrow
-    // `is_visually_empty` rule used by the TOTP badge keeps the field present.
+    // `credential_is_blank` rule used by the TOTP badge keeps the field present.
     // The stricter `has_no_visible_identity` rule used by search and duplicate
     // detection adds the mark-only case and treats the same value as blank
     // (model.rs:114-149). The two rules must not be conflated for a TOTP field.
     const MARKS: &str = "\u{0301}\u{0300}\u{0301}";
-    assert!(!super::is_visually_empty(MARKS));
+    assert!(!super::credential_is_blank(MARKS));
     assert!(super::has_no_visible_identity(MARKS));
-    assert!(super::is_visually_empty("\u{200b}"));
+    assert!(super::credential_is_blank("\u{200b}"));
     assert!(super::has_no_visible_identity("\u{200b}"));
 
     let mut item = login("1", "Login", "u", "p", "https://example.com");
@@ -4744,7 +4744,10 @@ fn mark_only_totp_value_is_present_for_the_badge_but_has_no_visible_identity() {
     }
     let value = item.totp_secret().expect("a login has a TOTP field");
     assert_eq!(value, MARKS);
-    assert!(!super::is_visually_empty(value), "field counts as present");
+    assert!(
+        !super::credential_is_blank(value),
+        "field counts as present"
+    );
     assert!(
         super::has_no_visible_identity(value),
         "but it is not a usable identifier"
@@ -4776,11 +4779,11 @@ fn shared_visibility_predicates_pin_the_credential_vs_identifier_split() {
 
     // Whole-string rules derived from them differ exactly on mark-only text.
     const MARKS: &str = "\u{0301}\u{093e}\u{20dd}";
-    assert!(!is_visually_empty(MARKS));
+    assert!(!credential_is_blank(MARKS));
     assert!(has_no_visible_identity(MARKS));
     assert!(!crate::auth::credential_is_blank(MARKS));
     for blank in ["", " \t ", "\u{0}\u{202e}", "\u{200b}\u{feff}"] {
-        assert!(is_visually_empty(blank), "{blank:?}");
+        assert!(credential_is_blank(blank), "{blank:?}");
         assert!(has_no_visible_identity(blank), "{blank:?}");
         assert!(crate::auth::credential_is_blank(blank), "{blank:?}");
     }
@@ -4789,7 +4792,7 @@ fn shared_visibility_predicates_pin_the_credential_vs_identifier_split() {
     // and the shared predicate still excludes the bare mark from the glyph
     // count ("Café" -> 3 glyphs, not 4).
     const DECORATED: &str = "Caf\u{0301}";
-    assert!(!is_visually_empty(DECORATED));
+    assert!(!credential_is_blank(DECORATED));
     assert!(!has_no_visible_identity(DECORATED));
     assert_eq!(
         DECORATED
@@ -4946,7 +4949,7 @@ fn leading_combining_mark_stays_before_its_base_in_comparison_keys() {
     // 先頭 mark だけでは名前にならないが、基準文字が続けば通常の識別子になる。
     assert!(super::has_no_visible_identity("\u{301}"));
     assert!(!super::has_no_visible_identity(LEADING));
-    assert!(!super::is_visually_empty(LEADING));
+    assert!(!super::credential_is_blank(LEADING));
 }
 
 #[test]
