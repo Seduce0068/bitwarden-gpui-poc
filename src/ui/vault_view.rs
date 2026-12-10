@@ -228,6 +228,24 @@ impl VaultViewState {
         self.deselect_and_rewind();
     }
 
+    /// Finish a search only when one is active, reporting whether it ran.
+    ///
+    /// Raw [`Self::finish_search`] rewinds unconditionally, so an ordinary
+    /// panel change that calls it drops the selected row and its scroll target.
+    /// This guarded alias is the spelling in-scope callers use: the app layer
+    /// pairs it with the mandatory TOTP sync in
+    /// `crate::ui::app::finish_search_and_sync`, so no caller can pick a
+    /// half-finished operation by mistake. The raw method stays `pub(super)`
+    /// only for the out-of-scope input handlers and the unit tests that pin its
+    /// rewind contract.
+    pub(super) fn finish_search_if_active(&mut self) -> bool {
+        if !self.searching {
+            return false;
+        }
+        self.finish_search();
+        true
+    }
+
     /// Append a character to the search query.
     pub(super) fn push_query(&mut self, text: &str) {
         self.query.push_str(text);
@@ -486,6 +504,26 @@ mod tests {
             assert_eq!(state.selected_id, None, "{name}: selection must be cleared");
             assert_eq!(state.rewind_calls, before + 1, "{name}: scroll must rewind");
         }
+    }
+
+    #[test]
+    fn finish_search_if_active_is_a_noop_without_an_active_search() {
+        let mut state = state_with_items();
+        state.selected_id = Some("a".into());
+        let rewinds = state.rewind_calls;
+
+        // An ordinary transition must keep the row and its scroll target.
+        assert!(!state.finish_search_if_active());
+        assert_eq!(state.selected_id.as_deref(), Some("a"));
+        assert_eq!(state.rewind_calls, rewinds);
+
+        // An active search still drops the now-meaningless selection exactly
+        // once through the same deselect_and_rewind path as the raw method.
+        state.searching = true;
+        assert!(state.finish_search_if_active());
+        assert!(!state.searching);
+        assert_eq!(state.selected_id, None);
+        assert_eq!(state.rewind_calls, rewinds + 1);
     }
 
     #[test]

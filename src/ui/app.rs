@@ -289,20 +289,6 @@ pub(super) fn panel_transition_status_after_edit(
     }
 }
 
-/// Finish search on a panel transition, but only when a search is active.
-///
-/// [`VaultViewState::finish_search`] always runs `deselect_and_rewind`, even
-/// when `searching` is already false. Calling it unconditionally from
-/// [`BitwardenApp::set_panel`] therefore dropped the selected row and its
-/// scroll target on every ordinary panel change. Kept as a pure view-level
-/// helper so the selection/scroll contract can be tested without a GPUI
-/// window (this crate does not enable gpui's `test-support` feature).
-pub(super) fn finish_search_on_panel_transition(view: &mut VaultViewState) {
-    if view.searching {
-        view.finish_search();
-    }
-}
-
 /// Pure form of the TOTP-to-selection sync over the two state pieces it needs.
 ///
 /// `deselect_and_rewind` raises `VaultViewState::totp_stale_after_deselect`
@@ -325,16 +311,24 @@ pub(super) fn sync_totp_to_selection_state(view: &mut VaultViewState, totp: &mut
     }
 }
 
-/// Finish a search and drop any TOTP secret belonging to the cleared row.
+/// Finish an active search and sync TOTP in one inseparable step.
 ///
-/// This is the single wiring between `VaultViewState::finish_search` (which
-/// only owns the selection) and `TotpState` (owned by `BitwardenApp`). Every
-/// in-scope caller should use it instead of calling `finish_search` directly;
-/// out-of-scope callers are covered because the view-level stale signal is
-/// consumed by the next `sync_totp_to_selection`, which both rendering and
-/// copying already perform.
-pub(super) fn finish_search_and_sync_totp(view: &mut VaultViewState, totp: &mut TotpState) {
-    view.finish_search();
+/// This is the only in-scope entry point for ending a search. Two half-finished
+/// APIs used to exist: a panel-transition helper that guarded `searching` but
+/// forgot the TOTP wipe (its callers had to remember a second sync call), and
+/// an always-on variant that wiped TOTP but rewind unconditionally, dropping
+/// the selected row and its scroll target even when no search was active. A
+/// caller that picked the wrong one lost selection, scroll or the cached code.
+///
+/// Here the guard and the sync always move together. The guard is the view's
+/// [`VaultViewState::finish_search_if_active`] alias, so the raw unconditional
+/// [`VaultViewState::finish_search`] is never used by an in-scope caller. The
+/// sync still runs when no search was active: input handlers outside this
+/// write scope call the raw method directly and raise the stale-TOTP signal,
+/// which must be consumed here as well. Kept as a free function over plain
+/// state so the contract can be tested without a GPUI window.
+pub(super) fn finish_search_and_sync(view: &mut VaultViewState, totp: &mut TotpState) {
+    view.finish_search_if_active();
     sync_totp_to_selection_state(view, totp);
 }
 
@@ -1312,10 +1306,10 @@ impl BitwardenApp {
         // no owner: dropping it prevents a later Escape from restoring a
         // field that is no longer being edited.
         self.edit_snapshot = None;
-        finish_search_on_panel_transition(&mut self.view);
-        // Leaving an active search deselects the row; consume the stale-TOTP
-        // signal it raised so no secret from that row survives the transition.
-        self.sync_totp_to_selection();
+        // One call owns both halves: a plain panel change keeps the selection
+        // and scroll target, while leaving an active search drops the row and
+        // any cached secret belonging to it.
+        finish_search_and_sync(&mut self.view, &mut self.totp);
         self.panel = crate::ui::logic::effective_panel(panel, self.view.audit_report.is_some());
         if let Some(status) = exit_warning {
             // Leaving the settings-owning panels does not persist anything.
@@ -1407,7 +1401,10 @@ impl BitwardenApp {
         self.set_panel(Panel::Vault, cx);
         self.view.filter = Filter::All;
         self.view.query.clear();
-        finish_search_and_sync_totp(&mut self.view, &mut self.totp);
+        // Same single entry point as panel transitions. `set_panel` has already
+        // finished any active search, so this is now a no-op for selection and
+        // only consumes any stale-TOTP signal; it can no longer rewind twice.
+        finish_search_and_sync(&mut self.view, &mut self.totp);
         // A click carries an item id, not a row index. Move the audit highlight
         // to the clicked row (and queue its scroll) so the old row does not stay
         // highlighted, and name that row in the status as the keyboard path does.
@@ -2992,19 +2989,46 @@ mod tests {
         ));
         view.selected_id = Some("a".into());
         let rewinds = view.rewind_calls;
+        let mut totp = TotpState::new();
 
         // An ordinary panel change with no search must preserve the selected
-        // row and its scroll target: `finish_search` rewinds unconditionally.
-        finish_search_on_panel_transition(&mut view);
+        // row and its scroll target: the raw `finish_search` rewinds
+        // unconditionally, so the single API must guard it.
+        finish_search_and_sync(&mut view, &mut totp);
         assert_eq!(view.selected_id.as_deref(), Some("a"));
         assert_eq!(view.rewind_calls, rewinds);
 
         // Leaving an actual search still drops the now-meaningless selection.
         view.searching = true;
-        finish_search_on_panel_transition(&mut view);
+        finish_search_and_sync(&mut view, &mut totp);
         assert!(!view.searching);
         assert_eq!(view.selected_id, None);
         assert_eq!(view.rewind_calls, rewinds + 1);
+    }
+
+    #[::core::prelude::v1::test]
+    fn finish_search_and_sync_consumes_a_stale_signal_without_a_search() {
+        // Input handlers outside this write scope can deselect through the raw
+        // view method and leave the stale-TOTP signal behind. The single finish
+        // API must consume it even when no search is active, without rewinding.
+        let mut view = VaultViewState::new();
+        view.vault.items.push(crate::model::VaultItem::new(
+            "a",
+            "Alpha",
+            ItemData::SecureNote {
+                text: String::new().into(),
+            },
+        ));
+        view.selected_id = Some("a".into());
+        view.totp_stale_after_deselect = true;
+        let rewinds = view.rewind_calls;
+        let mut totp = TotpState::new();
+
+        finish_search_and_sync(&mut view, &mut totp);
+
+        assert!(!view.totp_stale_after_deselect);
+        assert_eq!(view.selected_id.as_deref(), Some("a"));
+        assert_eq!(view.rewind_calls, rewinds);
     }
 
     #[::core::prelude::v1::test]
@@ -3031,8 +3055,10 @@ mod tests {
         assert!(totp.has_secret(), "a matching selection must not be wiped");
 
         // Confirming the search drops the selection and, in one step, the
-        // cached secret from the row that was just deselected.
-        finish_search_and_sync_totp(&mut view, &mut totp);
+        // cached secret from the row that was just deselected. The new single
+        // API guards the finish, so the test must actually be in search mode.
+        view.searching = true;
+        finish_search_and_sync(&mut view, &mut totp);
         assert_eq!(view.selected_id, None);
         assert!(
             !view.totp_stale_after_deselect,
