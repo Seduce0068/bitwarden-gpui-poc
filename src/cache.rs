@@ -958,6 +958,7 @@ impl SyncCache {
     /// [`SyncCacheError::CacheSerialize`] when the redaction pass cannot parse
     /// or re-serialize the JSON. These are [`crate::error::AppError`] variants;
     /// this function never returns `InvalidCache`.
+
     pub fn from_body(body: Vec<u8>, server_url: &str) -> Result<Self, SyncCacheError> {
         if body.len() > MAX_CACHE_BODY_BYTES {
             return Err(SyncCacheError::CacheTooLarge);
@@ -1220,19 +1221,33 @@ fn read_bounded<R: Read>(reader: &mut R, limit: u64) -> Result<Vec<u8>, CacheLoa
 /// check, and the writer grants no restrictive Windows ACL either (see the
 /// module docs).
 ///
-/// Known constraint (special files): the open and the bounded read are
-/// blocking calls with no file-type check or timeout. On a FIFO, `File::open`
-/// waits for a writer and the bounded read waits for EOF (or its byte cap), so
-/// this function can hang instead of returning `ReadFailedCause`; a FIFO's reported length of
-/// zero also bypasses the [`MAX_CACHE_BYTES`] pre-check. This is recorded, not
-/// fixed, in this PoC: the caller must guarantee that `path` names a regular
-/// file. All wrappers ([`load`], [`load_with_fallback`], [`load_default`] and
-/// the restore helpers) inherit the same behaviour.
+/// Special files are rejected before opening: `path` must name a regular
+/// file (checked via `symlink_metadata`), so a FIFO cannot block the open.
+/// A race that swaps the path after this check remains possible.
 ///
 /// # Errors
 ///
 /// [`CacheLoadError`] when the file cannot be used as a cache.
 pub fn load_detailed(path: impl AsRef<std::path::Path>) -> Result<SyncCache, CacheLoadError> {
+    match std::fs::symlink_metadata(path.as_ref()) {
+        Ok(md) if md.is_file() => {}
+        Ok(_) => {
+            return Err(CacheLoadError::ReadFailedCause(
+                crate::error::BoxedCause::new(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "cache path is not a regular file",
+                )),
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(CacheLoadError::NotFound);
+        }
+        Err(error) => {
+            return Err(CacheLoadError::ReadFailedCause(
+                crate::error::BoxedCause::new(error),
+            ));
+        }
+    }
     let mut file = std::fs::File::open(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             CacheLoadError::NotFound
@@ -1351,7 +1366,7 @@ pub fn save(path: impl AsRef<std::path::Path>, cache: &SyncCache) -> Result<(), 
         ..cache.clone()
     };
     let path = path.as_ref();
-    let contents = serde_json::to_vec_pretty(&sanitized)?;
+    let contents = serde_json::to_vec(&sanitized)?;
     crate::private_file::write_private(path, &contents)
 }
 
