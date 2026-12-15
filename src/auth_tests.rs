@@ -4096,7 +4096,7 @@ fn nondecimal_and_ipv6_embedded_link_local_literals_are_a_known_constraint() {
 }
 
 #[test]
-fn ipv4_compatible_ipv6_link_local_is_a_known_blind_spot() {
+fn ipv4_compatible_ipv6_link_local_is_detected() {
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     // `::a9fe:a9fe` is the IPv4-COMPATIBLE (`::a.b.c.d`) spelling of the
@@ -4117,12 +4117,9 @@ fn ipv4_compatible_ipv6_link_local_is_a_known_blind_spot() {
         "premise: not an IPv4-mapped address"
     );
 
-    // Known constraint documented on `is_link_local_ip` (auth.rs:554-585):
-    // only `to_ipv4_mapped()` is unwrapped, so the compatible form falls
-    // through to the fe80::/10 check and is NOT detected. Pin that behaviour
-    // so a future fix is an explicit, reviewed change.
-    assert!(!is_link_local_ip(IpAddr::V6(compatible)));
-    assert!(!is_blocked_server_url_without_dns("http://[::a9fe:a9fe]"));
+    // IPv4-compatible forms are unwrapped via to_ipv4() and detected.
+    assert!(is_link_local_ip(IpAddr::V6(compatible)));
+    assert!(is_blocked_server_url_without_dns("http://[::a9fe:a9fe]"));
     // The bracketed URL really does reach the classifier as an Ipv6 host, so
     // the assertion above is about the compatible-form blind spot and not
     // about a parse failure that never inspected the address.
@@ -4131,9 +4128,7 @@ fn ipv4_compatible_ipv6_link_local_is_a_known_blind_spot() {
         other => panic!("expected a bracketed IPv6 host, got {other:?}"),
     }
 
-    // Control: the mapped spelling of the same address is still blocked, and
-    // an IPv4-compatible spelling of a non-link-local address is likewise
-    // allowed. This keeps the blind spot scoped to one specific form.
+    // Control: the mapped spelling of the same address is also blocked.
     assert!(is_link_local_ip("::ffff:169.254.169.254".parse().unwrap()));
     assert!(is_blocked_server_url_without_dns(
         "http://[::ffff:a9fe:a9fe]"
@@ -5046,14 +5041,13 @@ fn cf_only_credentials_are_rejected_as_missing() {
 }
 
 #[test]
-fn ipv4_compatible_metadata_addresses_are_a_documented_blind_spot_in_every_path() {
+fn ipv4_compatible_metadata_addresses_are_detected_in_every_path() {
     use std::net::Ipv4Addr;
 
     // `::a.b.c.d` (IPv4-compatible) is distinct from `::ffff:a.b.c.d`
-    // (IPv4-mapped). The guard only unwraps the mapped form, so both the
-    // link-local and the non-link-local metadata addresses in compatible form
-    // stay invisible to the literal, DNS-answer and classifier paths. Pin that
-    // as a known constraint rather than claiming a boundary that does not hold.
+    // (IPv4-mapped). The guard unwraps both forms via to_ipv4(), so the
+    // link-local and non-link-local metadata addresses are detected in
+    // compatible form on the literal, DNS-answer and classifier paths.
     for compatible in [
         "::a9fe:a9fe".parse::<IpAddr>().unwrap(), // 169.254.169.254
         "::6464:64c8".parse::<IpAddr>().unwrap(), // 100.100.100.200
@@ -5068,14 +5062,18 @@ fn ipv4_compatible_metadata_addresses_are_a_documented_blind_spot_in_every_path(
             super::is_blocked_metadata_ip(IpAddr::V4(embedded)),
             "premise: the trailing 32 bits are a metadata address: {embedded}"
         );
-        assert!(!is_link_local_ip(compatible), "{compatible}");
-        assert!(!super::is_blocked_metadata_ip(compatible), "{compatible}");
+        assert_eq!(
+            is_link_local_ip(compatible),
+            embedded.octets()[0] == 169 && embedded.octets()[1] == 254,
+            "{compatible}"
+        );
+        assert!(super::is_blocked_metadata_ip(compatible), "{compatible}");
         assert!(
-            !is_blocked_server_url_with(&format!("http://[{compatible}]"), |_| Vec::new()),
+            is_blocked_server_url_with(&format!("http://[{compatible}]"), |_| Vec::new()),
             "{compatible}"
         );
         assert!(
-            !is_blocked_server_url_with("http://vault.example.com", |_| vec![compatible]),
+            is_blocked_server_url_with("http://vault.example.com", |_| vec![compatible]),
             "{compatible}"
         );
     }
