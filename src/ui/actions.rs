@@ -107,7 +107,7 @@ impl BitwardenApp {
         // `write_to_clipboard` returns no result, so verify the write by
         // reading the same text back and surface a mismatch in the status bar.
         let expected = previous.clone();
-        cx.write_to_clipboard(ClipboardItem::new_string(previous));
+        cx.write_to_clipboard(ClipboardItem::new_string(previous.to_string()));
         let observed = cx.read_from_clipboard().and_then(|item| {
             item.entries.into_iter().find_map(|entry| match entry {
                 ClipboardEntry::String(text) => Some(text.text),

@@ -5,13 +5,15 @@
 
 use std::time::{Duration, Instant};
 
+use zeroize::Zeroizing;
+
 /// Tracks the clipboard contents from before the first pending secret copy.
 ///
 /// The contents are restored after the delay configured in `Settings`
 /// (default 30 seconds) or on lock.
 #[derive(Default)]
 pub(super) struct ClipboardState {
-    restore: Option<String>,
+    restore: Option<Zeroizing<String>>,
     clear_at: Option<Instant>,
 }
 
@@ -26,12 +28,12 @@ pub(super) struct ClipboardState {
 /// means the clipboard text could not be read, so restoration is skipped
 /// instead of writing an empty string.
 pub(super) fn next_restore_state(
-    pending_restore: Option<Option<String>>,
+    pending_restore: Option<Option<Zeroizing<String>>>,
     current: Option<String>,
     now: Instant,
     restore_seconds: u64,
-) -> (Option<String>, Instant) {
-    let snapshot = pending_restore.unwrap_or(current);
+) -> (Option<Zeroizing<String>>, Instant) {
+    let snapshot = pending_restore.unwrap_or_else(|| current.map(Zeroizing::new));
     (snapshot, now + Duration::from_secs(restore_seconds))
 }
 
@@ -81,7 +83,7 @@ impl ClipboardState {
     ///
     /// Returns `None` when no copy is pending or the original text was
     /// unavailable; callers must not write to the clipboard in that case.
-    pub(super) fn take_restore(&mut self) -> Option<String> {
+    pub(super) fn take_restore(&mut self) -> Option<Zeroizing<String>> {
         self.clear_at.take()?;
         self.restore.take()
     }
@@ -120,7 +122,10 @@ mod tests {
         let now = Instant::now();
         state.begin_copy(Some("original".into()), now, 30);
         state.begin_copy(Some("first secret".into()), now, 30);
-        assert_eq!(state.take_restore(), Some("original".into()));
+        assert_eq!(
+            state.take_restore().as_deref(),
+            Some(&"original".to_string())
+        );
         assert!(!state.is_pending());
     }
 
@@ -143,7 +148,7 @@ mod tests {
         let now = Instant::now();
 
         let (snapshot, deadline) = next_restore_state(None, Some("user text".into()), now, 30);
-        assert_eq!(snapshot.as_deref(), Some("user text"));
+        assert_eq!(snapshot.as_deref(), Some(&"user text".to_string()));
         assert_eq!(deadline, now + Duration::from_secs(30));
 
         // An unreadable clipboard yields no snapshot, so restore writes nothing.
@@ -154,12 +159,12 @@ mod tests {
         // A pending restore preserves the initial snapshot instead of capturing
         // the previously copied secret.
         let (snapshot, deadline) = next_restore_state(
-            Some(Some("original".into())),
+            Some(Some(zeroize::Zeroizing::new("original".to_string()))),
             Some("first secret".into()),
             now,
             30,
         );
-        assert_eq!(snapshot.as_deref(), Some("original"));
+        assert_eq!(snapshot.as_deref(), Some(&"original".to_string()));
         assert_eq!(deadline, now + Duration::from_secs(30));
 
         // If the initial clipboard was unreadable, a pending restore stays None
@@ -182,7 +187,10 @@ mod tests {
         // window while keeping the non-secret snapshot from before the first copy.
         assert!(!state.due(now + Duration::from_secs(30)));
         assert!(state.due(now + Duration::from_secs(50)));
-        assert_eq!(state.take_restore(), Some("original".into()));
+        assert_eq!(
+            state.take_restore().as_deref(),
+            Some(&"original".to_string())
+        );
         assert!(!state.is_pending());
     }
 
@@ -194,7 +202,10 @@ mod tests {
         state.begin_copy(None, now, 30);
 
         assert!(state.is_pending());
-        assert_eq!(state.take_restore(), Some("original".into()));
+        assert_eq!(
+            state.take_restore().as_deref(),
+            Some(&"original".to_string())
+        );
         assert!(!state.is_pending());
     }
 
