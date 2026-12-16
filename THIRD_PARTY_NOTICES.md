@@ -4,7 +4,7 @@
 著作権表示とライセンスを記録する。本プロジェクト自身のライセンスは
 `AGPL-3.0-or-later`（[LICENSE](LICENSE)）である。
 
-## gpui-kit 0.9.1
+## gpui-kit 0.13.0
 
 - ライセンス: Apache-2.0
 - 出典: <https://github.com/longbridge/gpui-kit>
@@ -19,7 +19,7 @@
 - 根拠: 公開 crate の `Cargo.toml` に作者・ライセンス・リポジトリが記載。
   ローカル展開には個別の LICENSE / NOTICE ファイルが無い。
 
-## gpui 0.2.2（gpui-kit の推移依存）
+## gpui-base 0.13.0（gpui-kit の推移依存）
 
 - ライセンス: Apache-2.0
 - 著作権表示: Copyright 2022 - 2025 Zed Industries, Inc.

@@ -251,7 +251,7 @@ cargo test --test real_server_e2e -- --ignored --nocapture
 
 ## ビルドと検証
 
-Rust 1.95 以上が必要です（`Cargo.toml` の `rust-version`）。
+Rust 1.100 以上が必要です（`Cargo.toml` の `rust-version`）。
 
 ```bash
 # このリポジトリのルートで実行
@@ -294,8 +294,8 @@ Kubuntu 2026.04 での導入例（未検証のため環境に応じて調整し�
 sudo apt update
 sudo apt install -y build-essential pkg-config libssl-dev \
   libwayland-dev libxkbcommon-dev
-# mise を利用する場合（rust-version 1.95 以上）
-mise use rust@1.95
+# mise を利用する場合（rust-version 1.100 以上）
+mise use rust@1.100
 ```
 
 ## CI
@@ -319,16 +319,16 @@ CI の結果は GitHub の Actions タブで確認できます（`master` は `o
 
 ## 依存のセキュリティ更新
 
-`Cargo.toml` の `gpui-kit` / `openwarden` は `=` でピンしています。これは
-gpui-kit の API を固定する明示的な判断であり、ピンを外して解決範囲を広げる
-ことはしません。脆弱性が公表された場合は、次の手順で迅速に更新します。
+`Cargo.toml` の `gpui-kit` / `openwarden` は semver 範囲指定（caret）で解決し、
+`Cargo.lock` で固定しています。API を固定する判断はロック側で行い、範囲を広げる
+変更は `Cargo.toml` の指定変更としてレビューします。脆弱性が公表された場合は、
+次の手順で迅速に更新します。
 
 1. `cargo audit` と公表情報（RUSTSEC / GitHub Advisory）で該当クレートと
    影響範囲を確認する
-2. 安全なバージョンを特定し、`Cargo.toml` の `=` ピンをそのバージョンへ
-   書き換える（現行は openwarden 0.1.1 / gpui-kit 0.9.1）
-3. `cargo update -p <crate> --precise <安全なバージョン>` でロックファイルを
-   更新する
+2. 安全なバージョンを特定し、必要に応じて `Cargo.toml` の範囲指定を調整する
+   （現行は openwarden 0.1.1 / gpui-kit 0.13.0）
+3. `cargo update -p <crate> --precise <安全なバージョン>` で `Cargo.lock` を更新し、差分を確認する
 4. 次のゲートを順に実行する:
 
    ```bash
@@ -339,7 +339,8 @@ gpui-kit の API を固定する明示的な判断であり、ピンを外して
    cargo audit
    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
    cargo deny check
-   markdownlint README.md CHANGELOG.md todo.md 'docs/**/*.md'
+   npm ci --ignore-scripts
+   npx --no-install markdownlint README.md CHANGELOG.md todo.md 'docs/**/*.md'
    ```
 
 5. API 変更があればコードを追従させ、CHANGELOG の `[Unreleased]` と
@@ -360,7 +361,8 @@ CI（`.github/workflows/ci.yml`）と pre-commit で共通して使うツール�
 | cargo-deny | `cargo install cargo-deny@0.21.0 --locked` | — |
 | markdownlint-cli | `package.json` devDependency を参照（Dependabot が更新） | — |
 
-Dependabot が更新すると `package.json` と `package-lock.json` は自動更新され、README 更新は不要。
+Dependabot が更新すると `package.json` と `package-lock.json` は自動更新され、
+README 更新は不要。
 
 cargo-deny の版は CI の `extra_gates`（`.github/workflows/ci.yml`）内で
 `CARGO_DENY_VERSION` として固定します。Dependabot の `cargo` ecosystem は
@@ -369,8 +371,9 @@ cargo-deny の版は CI の `extra_gates`（`.github/workflows/ci.yml`）内で
 README（上表）を手動で同時に更新する運用ルールとします。
 
 Betterleaks は CI 起動時に pre-commit の `rev` と一致するか検査し、ずれがあれば
-ゲートを失敗させます。markdownlint-cli を除く固定ツールも CI が README の
-記載と突き合わせ、片方だけの更新を検出します。最新版の確認は週次の
+ゲートを失敗させます。betterleaks は CI 変数と pre-commit の `rev` を照合し、
+cargo-audit / cargo-deny は README の記載も照合します（片方だけの更新を検出）。
+最新版の確認は週次の
 依存監査時に行い、更新する場合は CI と README の両方を同じ版へ変更してください。
 
 ## ドキュメント
