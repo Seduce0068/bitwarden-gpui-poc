@@ -3445,16 +3445,15 @@ fn single_slash_http_uris_are_detected_as_insecure() {
     }
 
     // https はフラグしない（スラッシュ無しの http: は InsecureUri として検出する）。
-    for raw in ["https:/example.com"] {
-        let report = report_of(vec![login("2", "B", "vT7#kQm2!zR9wP4$xL8@", raw, "SECRET")]);
-        assert!(
-            !report.items.iter().any(|item| item
-                .findings
-                .iter()
-                .any(|finding| matches!(finding, Finding::InsecureUri { .. }))),
-            "{raw:?}"
-        );
-    }
+    let raw = "https:/example.com";
+    let report = report_of(vec![login("2", "B", "vT7#kQm2!zR9wP4$xL8@", raw, "SECRET")]);
+    assert!(
+        !report.items.iter().any(|item| item
+            .findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::InsecureUri { .. }))),
+        "{raw:?}"
+    );
 
     let report = report_of(vec![login(
         "2",

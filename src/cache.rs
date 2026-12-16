@@ -958,7 +958,6 @@ impl SyncCache {
     /// [`SyncCacheError::CacheSerialize`] when the redaction pass cannot parse
     /// or re-serialize the JSON. These are [`crate::error::AppError`] variants;
     /// this function never returns `InvalidCache`.
-
     pub fn from_body(body: Vec<u8>, server_url: &str) -> Result<Self, SyncCacheError> {
         if body.len() > MAX_CACHE_BODY_BYTES {
             return Err(SyncCacheError::CacheTooLarge);
