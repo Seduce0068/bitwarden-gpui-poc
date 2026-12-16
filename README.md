@@ -339,7 +339,8 @@ CI の結果は GitHub の Actions タブで確認できます（`master` は `o
    cargo audit
    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
    cargo deny check
-   npm ci --ignore-scripts && npx --no-install markdownlint README.md CHANGELOG.md todo.md 'docs/**/*.md'
+   npm ci --ignore-scripts
+   npx --no-install markdownlint README.md CHANGELOG.md todo.md 'docs/**/*.md'
    ```
 
 5. API 変更があればコードを追従させ、CHANGELOG の `[Unreleased]` と
