@@ -319,11 +319,15 @@ CI の結果は GitHub の Actions タブで確認できます（`master` は `o
 
 ## 依存のセキュリティ更新
 
-`Cargo.toml` の `gpui-kit` / `openwarden` は semver 範囲指定（caret）で解決し、`Cargo.lock` で固定しています。API を固定する判断はロック側で行い、範囲を広げる変更は `Cargo.toml` の指定変更としてレビューします。脆弱性が公表された場合は、次の手順で迅速に更新します。
+`Cargo.toml` の `gpui-kit` / `openwarden` は semver 範囲指定（caret）で解決し、
+`Cargo.lock` で固定しています。API を固定する判断はロック側で行い、範囲を広げる
+変更は `Cargo.toml` の指定変更としてレビューします。脆弱性が公表された場合は、
+次の手順で迅速に更新します。
 
 1. `cargo audit` と公表情報（RUSTSEC / GitHub Advisory）で該当クレートと
    影響範囲を確認する
-2. 安全なバージョンを特定し、必要に応じて `Cargo.toml` の範囲指定を調整する（現行は openwarden 0.1.1 / gpui-kit 0.13.0）
+2. 安全なバージョンを特定し、必要に応じて `Cargo.toml` の範囲指定を調整する
+   （現行は openwarden 0.1.1 / gpui-kit 0.13.0）
 3. `cargo update -p <crate> --precise <安全なバージョン>` で `Cargo.lock` を更新し、差分を確認する
 4. 次のゲートを順に実行する:
 
@@ -365,7 +369,9 @@ cargo-deny の版は CI の `extra_gates`（`.github/workflows/ci.yml`）内で
 README（上表）を手動で同時に更新する運用ルールとします。
 
 Betterleaks は CI 起動時に pre-commit の `rev` と一致するか検査し、ずれがあれば
-ゲートを失敗させます。betterleaks は CI 変数と pre-commit の `rev` を照合し、cargo-audit / cargo-deny は README の記載も照合します（片方だけの更新を検出）。最新版の確認は週次の
+ゲートを失敗させます。betterleaks は CI 変数と pre-commit の `rev` を照合し、
+cargo-audit / cargo-deny は README の記載も照合します（片方だけの更新を検出）。
+最新版の確認は週次の
 依存監査時に行い、更新する場合は CI と README の両方を同じ版へ変更してください。
 
 ## ドキュメント
