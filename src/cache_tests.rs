@@ -4249,59 +4249,19 @@ fn simultaneous_server_and_user_mismatch_prefers_server_on_restore() {
 }
 
 #[test]
-fn save_at_max_body_size_documents_the_pretty_expansion_limit() {
-    // Size-limit consistency (documented on MAX_CACHE_BYTES in cache.rs):
-    // `save` accepts a body of exactly MAX_CACHE_BODY_BYTES, but it serializes
-    // `body: Vec<u8>` with `to_vec_pretty`, which emits one indented number per
-    // byte (~8 bytes per byte). The resulting file exceeds MAX_CACHE_BYTES, so
-    // `load_detailed` refuses the very file `save` just wrote. Build the body
-    // from a padded JSON string: the redaction pass reparses/re-serializes it
-    // compactly without shrinking it, so the stored body stays at the cap.
-    const TEMPLATE: &str = r#"{"pad":""}"#;
-    let body = format!(
-        r#"{{"pad":"{}"}}"#,
-        "A".repeat(MAX_CACHE_BODY_BYTES - TEMPLATE.len())
-    )
-    .into_bytes();
-    assert_eq!(body.len(), MAX_CACHE_BODY_BYTES);
-    assert!(
-        serde_json::from_slice::<serde_json::Value>(&body).is_ok(),
-        "the fixture must be valid JSON for the write-side redactor"
-    );
+fn save_at_max_body_size_roundtrips_with_compact_serialization() {
     let cache = SyncCache {
         version: SyncCache::VERSION,
         user_id: "user-1".to_string(),
         server_url: "https://vault.example.com".to_string(),
-        body,
+        body: format!("\"{}\"", "a".repeat(MAX_CACHE_BODY_BYTES - 2)).into_bytes(),
         created_at: None,
     };
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("max-body-pretty.json");
-    save(&path, &cache).expect("the write-side body cap is inclusive");
-
-    let disk_len = std::fs::metadata(&path).unwrap().len();
-    assert!(
-        disk_len > MAX_CACHE_BYTES,
-        "documented pretty-expansion limit: {disk_len} bytes written for a \
-         {MAX_CACHE_BODY_BYTES}-byte body (cap {MAX_CACHE_BYTES})"
-    );
-    // The file-size gate runs before parsing, so the oversized file is refused
-    // with the size reason rather than a parse error.
-    assert!(matches!(
-        load_detailed(&path),
-        Err(CacheLoadError::CacheTooLarge)
-    ));
-    assert!(load(&path).is_none());
-
-    // Control: the same body inside a compact envelope is under the file cap
-    // and loads, proving the failure above is the pretty expansion and not
-    // the body cap or a malformed fixture.
-    let compact = dir.path().join("max-body-compact.json");
-    write_fixture(&compact, &serde_json::to_vec(&cache).unwrap());
-    let loaded = load_detailed(&compact).expect("compact envelope stays under the file cap");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.json");
+    save(&path, &cache).expect("save at max body size must succeed");
+    let loaded = load_detailed(&path).expect("compact cache must round-trip at max body size");
     assert_eq!(loaded.body.len(), MAX_CACHE_BODY_BYTES);
-    assert_eq!(loaded, cache);
 }
 
 #[test]

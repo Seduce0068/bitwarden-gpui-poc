@@ -1029,7 +1029,8 @@ fn audit_item(
             })
             .map(|ch| if ch == '\\' { '/' } else { ch })
             .collect();
-        if visible.to_lowercase().starts_with("http:/") {
+        let lower = visible.to_lowercase();
+        if lower.starts_with("http:") && !lower.starts_with("https:") {
             findings.push(Finding::InsecureUri {
                 uri: crate::model::mask_uri(&visible),
             });

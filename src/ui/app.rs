@@ -311,9 +311,8 @@ pub(super) fn sync_totp_to_selection_state(view: &mut VaultViewState, totp: &mut
     let visible = view.visible_items();
     let secret = crate::ui::logic::required_item_index(view.selected_id.as_deref(), &visible)
         .and_then(|index| visible[index].totp_secret())
-        .unwrap_or("")
-        .to_string();
-    if stale_after_deselect || !totp.matches_secret(&secret) {
+        .unwrap_or("");
+    if stale_after_deselect || !totp.matches_secret(secret) {
         totp.clear();
     }
 }
@@ -2951,7 +2950,10 @@ mod tests {
             clipboard.is_pending(),
             "clipboard restore must survive the reset"
         );
-        assert_eq!(clipboard.take_restore(), Some("original".into()));
+        assert_eq!(
+            clipboard.take_restore().as_deref(),
+            Some(&"original".to_string())
+        );
     }
 
     #[::core::prelude::v1::test]

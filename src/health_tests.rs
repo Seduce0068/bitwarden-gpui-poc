@@ -3444,17 +3444,31 @@ fn single_slash_http_uris_are_detected_as_insecure() {
         assert!(!finding.message().contains("token"), "{raw:?}");
     }
 
-    // A scheme without any slash stays out of scope, and https is not flagged.
-    for raw in ["http:example.com", "https:/example.com"] {
-        let report = report_of(vec![login("2", "B", "vT7#kQm2!zR9wP4$xL8@", raw, "SECRET")]);
-        assert!(
-            !report.items.iter().any(|item| item
-                .findings
-                .iter()
-                .any(|finding| matches!(finding, Finding::InsecureUri { .. }))),
-            "{raw:?}"
-        );
-    }
+    // https はフラグしない（スラッシュ無しの http: は InsecureUri として検出する）。
+    let raw = "https:/example.com";
+    let report = report_of(vec![login("2", "B", "vT7#kQm2!zR9wP4$xL8@", raw, "SECRET")]);
+    assert!(
+        !report.items.iter().any(|item| item
+            .findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::InsecureUri { .. }))),
+        "{raw:?}"
+    );
+
+    let report = report_of(vec![login(
+        "2",
+        "B",
+        "vT7#kQm2!zR9wP4$xL8@",
+        "http:example.com",
+        "SECRET",
+    )]);
+    assert!(
+        report.items.iter().any(|item| item
+            .findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::InsecureUri { .. }))),
+        "http:example.com must be flagged as insecure"
+    );
 }
 
 #[test]

@@ -797,14 +797,13 @@ fn is_blocked_metadata_ip(ip: IpAddr) -> bool {
     // and an `IpAddr::V6` never compares equal to it, so the mapped spelling
     // `::ffff:100.100.100.200` previously slipped past both halves.
     let ip = match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        IpAddr::V6(v6) => v6.to_ipv4().map_or(ip, IpAddr::V4),
         IpAddr::V4(_) => ip,
     };
-    // Known constraint: IPv4-*compatible* IPv6 (`::a.b.c.d`) is not unwrapped
-    // above, so a metadata address in that spelling — link-local or the
-    // non-link-local Alibaba entry — is not recognized on any classifier path.
-    // See the note on `is_link_local_ip` and the regression test
-    // `ipv4_compatible_metadata_addresses_are_a_documented_blind_spot_in_every_path`.
+    // IPv4-compatible spellings are unwrapped by to_ipv4() above, so both
+    // link-local and the non-link-local Alibaba entry are recognized.
+    // See the regression test
+    // `ipv4_compatible_metadata_addresses_are_detected_in_every_path`.
     is_link_local_ip(ip) || BLOCKED_METADATA_IPS.contains(&ip)
 }
 
@@ -821,19 +820,12 @@ const BLOCKED_METADATA_HOSTS: &[&str] = &[
 
 /// Whether a single resolved address is in a link-local range.
 ///
-/// Only `169.254.0.0/16`, `fe80::/10` and IPv4-mapped forms of the former are
+/// Only `169.254.0.0/16`, `fe80::/10` and IPv4-mapped/compatible forms of the former are
 /// blocked. Private LAN addresses remain allowed so self-hosted Vaultwarden
 /// instances keep working.
 ///
-/// Known constraint: IPv4-*compatible* IPv6 addresses (`::a.b.c.d`, e.g.
-/// `::a9fe:a9fe`, the compatible spelling of `169.254.169.254`) are **not**
-/// detected. Only `Ipv6Addr::to_ipv4_mapped()` (`::ffff:a.b.c.d`) is unwrapped
-/// to IPv4 here, so the compatible form falls through to the `fe80::/10`
-/// check and is treated as non-link-local. The whole-host URL path cannot
-/// compensate because `url::Url` keeps that literal as an `Ipv6` host. The
-/// regression test `ipv4_compatible_ipv6_link_local_is_a_known_blind_spot`
-/// pins this behaviour so a fix is an explicit, reviewed change. Do not treat
-/// this guard as complete; see the scope comment above.
+/// IPv4-compatible forms (`::a.b.c.d`) are unwrapped via `Ipv6Addr::to_ipv4()`
+/// and checked as IPv4 (regression tests pin both spellings).
 fn is_link_local_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
@@ -841,9 +833,9 @@ fn is_link_local_ip(ip: IpAddr) -> bool {
             octets[0] == 169 && octets[1] == 254
         }
         IpAddr::V6(ip) => {
-            // IPv4-mapped addresses (::ffff:a.b.c.d) must be checked as IPv4,
+            // IPv4-mapped/compatible addresses (::ffff:a.b.c.d / ::a.b.c.d) must be checked as IPv4,
             // otherwise they bypass the link-local filter.
-            if let Some(mapped) = ip.to_ipv4_mapped() {
+            if let Some(mapped) = ip.to_ipv4() {
                 return is_link_local_ip(IpAddr::V4(mapped));
             }
             // fe80::/10 link-local
