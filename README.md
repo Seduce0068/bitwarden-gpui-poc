@@ -360,7 +360,8 @@ CI（`.github/workflows/ci.yml`）と pre-commit で共通して使うツール�
 | cargo-deny | `cargo install cargo-deny@0.21.0 --locked` | — |
 | markdownlint-cli | `package.json` devDependency を参照（Dependabot が更新） | — |
 
-Dependabot が更新すると `package.json` と `package-lock.json` は自動更新され、README 更新は不要。
+Dependabot が更新すると `package.json` と `package-lock.json` は自動更新され、
+README 更新は不要。
 
 cargo-deny の版は CI の `extra_gates`（`.github/workflows/ci.yml`）内で
 `CARGO_DENY_VERSION` として固定します。Dependabot の `cargo` ecosystem は
