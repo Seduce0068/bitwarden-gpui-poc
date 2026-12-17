@@ -33,7 +33,11 @@ pub(super) fn next_restore_state(
     now: Instant,
     restore_seconds: u64,
 ) -> (Option<Zeroizing<String>>, Instant) {
-    let snapshot = pending_restore.unwrap_or_else(|| current.map(Zeroizing::new));
+    // Wrap `current` in `Zeroizing` before branching so a discarded snapshot on
+    // consecutive copies (which holds the previously copied secret) is wiped on
+    // drop instead of staying in freed heap memory.
+    let current = current.map(Zeroizing::new);
+    let snapshot = pending_restore.unwrap_or(current);
     (snapshot, now + Duration::from_secs(restore_seconds))
 }
 
