@@ -4670,3 +4670,39 @@ fn no_path_device_id_is_stable_process_wide() {
     assert_eq!(malformed.ensure_device_id(None).unwrap(), first_id.as_str());
     assert!(is_valid_device_id(&malformed.device_id));
 }
+
+#[cfg(unix)]
+#[test]
+fn non_regular_files_including_fifos_and_devices_are_rejected_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("settings.fifo");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo should be available on Unix");
+    assert!(status.success(), "mkfifo failed: {status}");
+
+    assert_eq!(
+        Settings::load_detailed(&fifo).err(),
+        Some(SettingsLoadError::ReadFailed),
+        "a FIFO must be rejected before open without blocking"
+    );
+    assert!(load_advisories(&fifo).is_empty());
+    assert_eq!(super::file_schema_version(&fifo), None);
+
+    // A symlink pointing at a FIFO must also fail closed without blocking.
+    let link = dir.path().join("settings-link.json");
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+    assert_eq!(
+        Settings::load_detailed(&link).err(),
+        Some(SettingsLoadError::ReadFailed),
+        "a symlink to a FIFO must be rejected before open"
+    );
+
+    // Character devices like /dev/null are not regular files either.
+    assert_eq!(
+        Settings::load_detailed("/dev/null").err(),
+        Some(SettingsLoadError::ReadFailed),
+        "/dev/null must be classified as ReadFailed, not ParseFailed"
+    );
+}

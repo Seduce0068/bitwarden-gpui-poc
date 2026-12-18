@@ -413,6 +413,20 @@ impl core::fmt::Debug for Settings {
 /// ("cannot read the file"). Any error from reading the bytes themselves stays
 /// a genuine I/O failure.
 fn read_bounded_settings_text(path: &std::path::Path) -> Result<String, SettingsLoadError> {
+    // Reject non-regular files (FIFOs, sockets, device nodes, directories)
+    // before opening so a named pipe cannot block the UI thread indefinitely.
+    let pre_meta = std::fs::metadata(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            SettingsLoadError::NotFound
+        } else {
+            SettingsLoadError::from(AppError::ReadFailedCause(BoxedCause::new(error)))
+        }
+    })?;
+    if !pre_meta.file_type().is_file() {
+        return Err(SettingsLoadError::from(AppError::ReadFailedCause(
+            BoxedCause::text("settings path is not a regular file"),
+        )));
+    }
     let file = std::fs::File::open(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             SettingsLoadError::NotFound
@@ -420,6 +434,15 @@ fn read_bounded_settings_text(path: &std::path::Path) -> Result<String, Settings
             SettingsLoadError::from(AppError::ReadFailedCause(BoxedCause::new(error)))
         }
     })?;
+    // Re-check the opened file descriptor against a swap between metadata and open.
+    let fd_meta = file.metadata().map_err(|error| {
+        SettingsLoadError::from(AppError::ReadFailedCause(BoxedCause::new(error)))
+    })?;
+    if !fd_meta.file_type().is_file() {
+        return Err(SettingsLoadError::from(AppError::ReadFailedCause(
+            BoxedCause::text("settings path is not a regular file"),
+        )));
+    }
     // Read at most one byte past the cap into bytes so the size check cannot be
     // pre-empted by a mid-character UTF-8 decode error: `read_to_string` reports
     // that as InvalidData, which would classify an oversized file as ParseFailed

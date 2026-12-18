@@ -4026,3 +4026,47 @@ fn empty_string_cipher_ids_are_deduped_by_revision_like_any_other_id() {
         Some("SIBLING_PASSWORD")
     );
 }
+
+#[test]
+fn import_logins_with_audit_updates_duplicates_in_place_preserving_order() {
+    // Bypass `parse_sync` dedup to exercise the `Updated`/`Clipped`/`Ignored`
+    // branches of `import_logins_with_audit` across multiple items and verify
+    // O(1) indexed replacement preserves item order and final revisions.
+    let mut a_old = encrypted_login("id-a", "PASS_A", REAL_TOTP);
+    a_old["revisionDate"] = serde_json::json!("2024-01-01T00:00:00Z");
+    let mut b_mid = encrypted_login("id-b", "PASS_B", REAL_TOTP);
+    b_mid["revisionDate"] = serde_json::json!("2024-02-01T00:00:00Z");
+    let mut a_new = encrypted_login("id-a", "PASS_A", REAL_TOTP);
+    a_new["revisionDate"] = serde_json::json!("2024-03-01T00:00:00Z");
+    let mut a_stale = encrypted_login("id-a", "PASS_A", REAL_TOTP);
+    a_stale["revisionDate"] = serde_json::json!("2024-01-15T00:00:00Z");
+    let mut b_same = encrypted_login("id-b", "PASS_B", REAL_TOTP);
+    b_same["revisionDate"] = serde_json::json!("2024-02-01T00:00:00Z");
+
+    let raw = serde_json::json!({
+        "profile": { "id": "user-1" },
+        "folders": [],
+        "ciphers": [a_old, b_mid, a_new, a_stale, b_same],
+    });
+    let sync = openwarden::SyncData::from_json(raw.to_string().as_bytes()).unwrap();
+    let mut vault = unlocked_vault(&[]);
+    vault.apply_sync(sync).unwrap();
+
+    let (model, audit) = import_logins_with_audit(&vault).unwrap();
+    let ids: Vec<&str> = model.items.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, vec!["id-a", "id-b"]);
+    assert_eq!(
+        model.item("id-a").unwrap().revision_date,
+        parse_revision(Some("2024-03-01T00:00:00Z")).unwrap()
+    );
+    assert_eq!(
+        model.item("id-b").unwrap().revision_date,
+        parse_revision(Some("2024-02-01T00:00:00Z")).unwrap()
+    );
+    assert_eq!(audit.len(), 5);
+    assert!(matches!(audit[0], ImportAudit::Added { ref id, .. } if id == "id-a"));
+    assert!(matches!(audit[1], ImportAudit::Added { ref id, .. } if id == "id-b"));
+    assert!(matches!(audit[2], ImportAudit::Updated { ref id, .. } if id == "id-a"));
+    assert!(matches!(audit[3], ImportAudit::Clipped { ref id, .. } if id == "id-a"));
+    assert!(matches!(audit[4], ImportAudit::Ignored { ref id, .. } if id == "id-b"));
+}

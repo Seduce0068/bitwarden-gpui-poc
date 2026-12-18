@@ -246,9 +246,11 @@ impl VaultViewState {
         true
     }
 
-    /// Append a character to the search query.
+    /// Append a character to the search query, capped at
+    /// [`crate::limits::MAX_SEARCH_QUERY_LEN`] Unicode characters.
     pub(super) fn push_query(&mut self, text: &str) {
         self.query.push_str(text);
+        crate::limits::truncate_to_limit(&mut self.query, crate::limits::MAX_SEARCH_QUERY_LEN);
         self.deselect_and_rewind();
     }
 
@@ -379,6 +381,30 @@ mod tests {
         state.push_query("日本");
         state.push_query("語");
         assert_eq!(state.query, "日本語");
+    }
+
+    #[test]
+    fn push_query_caps_length_on_utf8_boundaries() {
+        let mut state = state_with_items();
+        let over = "あ".repeat(crate::limits::MAX_SEARCH_QUERY_LEN + 32);
+        state.push_query(&over);
+        assert_eq!(
+            state.query.chars().count(),
+            crate::limits::MAX_SEARCH_QUERY_LEN
+        );
+        assert_eq!(
+            state.query,
+            "あ".repeat(crate::limits::MAX_SEARCH_QUERY_LEN)
+        );
+
+        // Further pushes stay capped and still rewind the list.
+        let before = state.rewind_calls;
+        state.push_query("🙂extra");
+        assert_eq!(
+            state.query.chars().count(),
+            crate::limits::MAX_SEARCH_QUERY_LEN
+        );
+        assert_eq!(state.rewind_calls, before + 1);
     }
 
     #[test]
