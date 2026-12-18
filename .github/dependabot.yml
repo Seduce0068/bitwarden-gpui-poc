@@ -1,7 +1,7 @@
 version: 2
 updates:
   # Cargo 依存を週次でチェックし、更新 PR を作成する。
-  # gpui-kit / openwarden は Cargo.toml で `=` ピン留めしているため、
+  # gpui-kit / openwarden は Cargo.toml で caret 範囲指定・Cargo.lock 固定のため、
   # バージョン更新 PR は作らない（API 互換性を確認して手動で上げる）。
   # セキュリティ更新は Dependabot alerts で別途受け取る。
   - package-ecosystem: cargo
@@ -21,14 +21,14 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
-  # 再利用ワークフローの @v1 タグ更新を検出する。
+  # 再利用ワークフロー（コミット SHA 固定）の更新を検出する。
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
   # 制約: 上記 cargo ecosystem は Cargo.toml / ロックファイルのみを走査し、
-  # CI の extra_gates 内 cargo-deny 固定版（ci.yml:32 の CARGO_DENY_VERSION、
+  # CI の extra_gates 内 cargo-deny 固定版（ci.yml の CARGO_DENY_VERSION、
   # 現行 0.21.0）は Dependabot の追跡対象外で更新 PR が来ない。
   # 版上げは ci.yml と README（ツール版の管理）を手動で同時に更新する
   # 運用ルールとする。自動追跡の仕組みは提案のみ。

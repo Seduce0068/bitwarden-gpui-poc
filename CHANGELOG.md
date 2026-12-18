@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### CI / ドキュメント整合（2026-12-19）
+
+- `rust-gates.yml` のコミット SHA ピンを最新安定版へ更新
+- CI の `betterleaks` ダウンロード先を `mktemp -d` + `EXIT` trap クリーンアップへ改善
+- `README.md` と `.github/dependabot.yml` の旧 `@v1` / ピン表記のドリフトを修正
+
 ### 全体改善（第159弾 / 2026-11-28）
 
 - キャッシュ権限違反を `AppError::CacheInsecureMode` で構造化
