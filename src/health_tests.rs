@@ -3771,7 +3771,7 @@ fn embedded_invisible_characters_do_not_break_dictionary_classification() {
     let long = format!("password{}", "Vt7#kQm2!zR9wP4$xL8@");
     let decorated = format!("pass\u{200b}word{}", "Vt7#kQm2!zR9wP4$xL8@");
     let normalized = super::visible_lowercase(&decorated);
-    assert_eq!(normalized, long.to_lowercase(), "{decorated}");
+    assert_eq!(normalized.as_str(), long.to_lowercase(), "{decorated}");
     assert!(!super::is_common_password(&normalized));
     assert!(estimate_entropy(&decorated) >= weak_bits, "{decorated}");
 
@@ -4010,7 +4010,7 @@ fn unicode_space_separators_do_not_hide_a_dictionary_password() {
                 .any(|ch| ch.is_whitespace() && !ch.is_control()),
             "fixture must contain a Zs: {padded:?}"
         );
-        assert_eq!(super::visible_chars(padded), plain, "{padded:?}");
+        assert_eq!(super::visible_chars(padded).as_str(), plain, "{padded:?}");
         assert!(
             super::is_common_password(&padded.to_lowercase()),
             "{padded:?}"
@@ -4026,7 +4026,7 @@ fn unicode_space_separators_do_not_hide_a_dictionary_password() {
     // that merely starts with a dictionary word keeps its real estimate.
     let long = format!("password{}", "Vt7#kQm2!zR9wP4$xL8@");
     let decorated = format!("pass\u{00a0}word{}", "Vt7#kQm2!zR9wP4$xL8@");
-    assert_eq!(super::visible_chars(&decorated), long);
+    assert_eq!(super::visible_chars(&decorated).as_str(), long);
     assert!(!super::is_common_password(&decorated.to_lowercase()));
     assert!(estimate_entropy(&decorated) >= weak_bits, "{decorated:?}");
 
@@ -4576,16 +4576,22 @@ fn combining_marks_survive_visible_chars_but_invisible_characters_do_not() {
         );
         assert!(!ch.is_control() && !ch.is_whitespace(), "{mark:?}");
         assert!(!crate::limits::is_format_character(ch), "{mark:?}");
-        assert_eq!(super::visible_chars(mark), mark, "{mark:?}");
-        assert_eq!(super::visible_lowercase(mark), mark, "{mark:?}");
+        assert_eq!(super::visible_chars(mark).as_str(), mark, "{mark:?}");
+        assert_eq!(super::visible_lowercase(mark).as_str(), mark, "{mark:?}");
     }
-    assert_eq!(super::visible_chars(COMBINING_MARKS), COMBINING_MARKS);
+    assert_eq!(
+        super::visible_chars(COMBINING_MARKS).as_str(),
+        COMBINING_MARKS
+    );
 
     // The invisible characters the filter was built for are still removed,
     // including when they sit between marks.
-    assert_eq!(super::visible_chars("\u{200b}\u{9f}\u{00a0}"), "");
+    assert_eq!(super::visible_chars("\u{200b}\u{9f}\u{00a0}").as_str(), "");
     let mixed = format!("\u{200b}{MN}\u{9f}{MC}\u{00a0}{ME}");
-    assert_eq!(super::visible_chars(&mixed), format!("{MN}{MC}{ME}"));
+    assert_eq!(
+        super::visible_chars(&mixed).as_str(),
+        format!("{MN}{MC}{ME}")
+    );
 
     // A mark-only value is not "visually empty" for the reuse map, even though
     // search/duplicate detection say it has no visible identity. Both halves

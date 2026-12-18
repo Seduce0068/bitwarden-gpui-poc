@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::generator::{entropy_bits, Strength, DIGITS, LOWERCASE, SYMBOLS, UPPERCASE, WEAK_BITS};
 use crate::model::{
@@ -349,7 +351,7 @@ pub fn estimate_entropy(password: &str) -> u32 {
     if let Some(bits) = passphrase_estimate(password) {
         return bits;
     }
-    let chars: Vec<char> = password.chars().collect();
+    let chars: Zeroizing<Vec<char>> = Zeroizing::new(password.chars().collect());
     let mut pool = 0usize;
     let has_lower = chars.iter().any(|c| c.is_ascii_lowercase());
     let has_upper = chars.iter().any(|c| c.is_ascii_uppercase());
@@ -512,13 +514,10 @@ fn passphrase_estimate(value: &str) -> Option<u32> {
             let mut capitalized = false;
             let mut parsed = Vec::with_capacity(parts.len());
             for word in parts {
-                let lower = word.to_lowercase();
+                let lower = Zeroizing::new(word.to_lowercase());
                 if !WORDS.contains(&lower.as_str()) {
                     return None;
                 }
-                // Use the same contract as the separator-free path: only an
-                // all-lowercase word or one with just its first ASCII letter
-                // capitalized can be a generator output.
                 capitalized |= word_capitalization(word, &lower)?;
                 parsed.push(word);
             }
@@ -552,9 +551,7 @@ fn words_without_separator(body: &str) -> Option<(Vec<&str>, bool)> {
     let mut rest = body;
     let mut capitalized = false;
     while !rest.is_empty() {
-        // `to_ascii_lowercase` preserves byte offsets, so slicing `rest` with
-        // the matched word's length is always a valid char boundary.
-        let folded = rest.to_ascii_lowercase();
+        let folded = Zeroizing::new(rest.to_ascii_lowercase());
         let word: &str = WORDS
             .iter()
             .find(|candidate| folded.starts_with(**candidate))?;
@@ -600,8 +597,9 @@ fn word_capitalization(word: &str, lower: &str) -> Option<bool> {
 /// prefix dictionary matches. Visible multi-byte characters are deliberately
 /// kept so the wide-pool allowance and the non-ASCII suffix rules still see
 /// them.
-fn visible_lowercase(value: &str) -> String {
-    visible_chars(value).to_lowercase()
+fn visible_lowercase(value: &str) -> Zeroizing<String> {
+    let visible = visible_chars(value);
+    Zeroizing::new(visible.to_lowercase())
 }
 
 /// The same invisible-character filter as [`visible_lowercase`], with the
@@ -613,10 +611,16 @@ fn visible_lowercase(value: &str) -> String {
 /// `crate::limits::is_format_character` cover `Cc` and `Cf` respectively. A
 /// missing `Zs` branch let `pass\u{00a0}word123` escape the dictionary shortcut
 /// while still looking harmless to a reader, so all three are folded here.
-fn visible_chars(value: &str) -> String {
-    // Single source of truth with the password-reuse key: the invisible-code-
-    // point filter lives in `limits`, next to the other shared text rules.
-    crate::limits::visible_key(value)
+fn visible_chars(value: &str) -> Zeroizing<String> {
+    Zeroizing::new(crate::limits::visible_key(value))
+}
+
+fn password_reuse_digest(password: &str) -> [u8; 32] {
+    let key = Zeroizing::new(crate::limits::visible_key(password));
+    let digest = Sha256::digest(key.as_bytes());
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
 }
 
 fn strip_trailing_digits(value: &str) -> Option<&str> {
@@ -863,17 +867,12 @@ pub fn audit(vault: &Vault, thresholds: Thresholds, now: i64) -> Report {
     // and `password` are the same credential for reuse purposes. Case is kept
     // (unlike the model's name `comparison_key`), because `Same` and `same` are
     // different passwords.
-    let mut passwords: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut passwords: HashMap<[u8; 32], Vec<&str>> = HashMap::new();
     for item in &vault.items {
         if let Some(password) = item.password() {
-            // Blank-looking passwords have no guessable value, and undecryptable
-            // ones are excluded from every password check (including reuse).
-            // Share the model's `credential_is_blank` rule with the name/card/URI/
-            // TOTP checks so whitespace, Cc controls and Unicode `Cf` cannot
-            // register a phantom reuse match or hide a real one behind a count.
             if !credential_is_blank(password) && !is_undecryptable_password(password) {
                 passwords
-                    .entry(crate::limits::visible_key(password))
+                    .entry(password_reuse_digest(password))
                     .or_default()
                     .push(&item.id);
             }
@@ -925,7 +924,7 @@ fn audit_item(
     item: &VaultItem,
     thresholds: Thresholds,
     now: i64,
-    passwords: &HashMap<String, Vec<&str>>,
+    passwords: &HashMap<[u8; 32], Vec<&str>>,
     findings: &mut Vec<Finding>,
 ) {
     // Share the model's `has_no_visible_identity` rule with the placeholder in
@@ -956,10 +955,7 @@ fn audit_item(
                 if bits < thresholds.weak_bits {
                     findings.push(Finding::WeakPassword { bits });
                 }
-                // Same case-preserving invisible-character fold as the map
-                // insertion above, so an embedded zero-width space cannot hide
-                // a reuse group while a case difference still splits one.
-                if let Some(ids) = passwords.get(&crate::limits::visible_key(password)) {
+                if let Some(ids) = passwords.get(&password_reuse_digest(password)) {
                     if ids.len() > 1 {
                         findings.push(Finding::ReusedPassword { count: ids.len() });
                     }
@@ -1068,3 +1064,17 @@ pub fn password_strength(password: &str) -> (u32, Strength) {
 #[cfg(test)]
 #[path = "health_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod reuse_digest_tests {
+    use super::*;
+
+    #[test]
+    fn reuse_digest_folds_invisible_chars_preserves_case_and_hides_plaintext() {
+        let base = password_reuse_digest("SameSecret!9");
+        assert_eq!(base, password_reuse_digest("Same\u{200b}Secret!9"));
+        assert_eq!(base, password_reuse_digest("Same\u{00a0}Secret!9"));
+        assert_ne!(base, password_reuse_digest("samesecret!9"));
+        assert_ne!(&base[..12], b"SameSecret!9");
+    }
+}

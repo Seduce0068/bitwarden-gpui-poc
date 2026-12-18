@@ -872,12 +872,19 @@ impl VaultItem {
             ItemData::Card(card) => {
                 out.push(Cow::Borrowed(&card.cardholder_name));
                 out.push(Cow::Borrowed(&card.brand));
-                // Only the last four digits are searchable, regardless of how
-                // the number is grouped. A full PAN must never be fished out
-                // through search, so strip all non-digits first.
-                let digits: String = card.number.chars().filter(|c| c.is_ascii_digit()).collect();
-                if digits.len() >= 4 {
-                    out.push(Cow::Owned(digits[digits.len() - 4..].to_string()));
+                // INVARIANT: Only the last four digits are collected from the end so
+                // leading PAN digits are never copied out of `ZeroizingText`.
+                let mut tail = [0u8; 4];
+                let mut count = 0usize;
+                for byte in card.number.bytes().rev().filter(u8::is_ascii_digit).take(4) {
+                    tail[count] = byte;
+                    count += 1;
+                }
+                if count == 4 {
+                    tail.reverse();
+                    if let Ok(last4) = std::str::from_utf8(&tail) {
+                        out.push(Cow::Owned(last4.to_string()));
+                    }
                 }
             }
             ItemData::Identity(identity) => {

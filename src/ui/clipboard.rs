@@ -38,7 +38,15 @@ pub(super) fn next_restore_state(
     // drop instead of staying in freed heap memory.
     let current = current.map(Zeroizing::new);
     let snapshot = pending_restore.unwrap_or(current);
-    (snapshot, now + Duration::from_secs(restore_seconds))
+    let deadline = now
+        .checked_add(Duration::from_secs(restore_seconds))
+        .or_else(|| {
+            now.checked_add(Duration::from_secs(
+                crate::limits::MAX_CLIPBOARD_RESTORE_SECONDS,
+            ))
+        })
+        .unwrap_or(now);
+    (snapshot, deadline)
 }
 
 impl ClipboardState {
@@ -223,5 +231,21 @@ mod tests {
         assert!(state.is_pending());
         assert_eq!(state.take_restore(), None);
         assert!(!state.is_pending());
+    }
+
+    #[test]
+    fn overflowing_restore_seconds_does_not_panic_and_bounds_deadline() {
+        let now = Instant::now();
+        let (snapshot, deadline) = next_restore_state(None, Some("original".into()), now, u64::MAX);
+        assert_eq!(snapshot.as_deref(), Some(&"original".to_string()));
+        assert!(deadline >= now);
+
+        let mut state = ClipboardState::new();
+        state.begin_copy(Some("original".into()), now, u64::MAX);
+        assert!(state.is_pending());
+        assert_eq!(
+            state.take_restore().as_deref(),
+            Some(&"original".to_string())
+        );
     }
 }
