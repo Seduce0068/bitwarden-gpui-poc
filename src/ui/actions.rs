@@ -28,10 +28,16 @@ impl BitwardenApp {
         // only refresh when the cache is empty (for example right after a
         // selection change or a ticker invalidation).
         self.sync_totp_to_selection();
-        let mut displayed = self.totp.current_code().map(str::to_string);
+        let mut displayed = self
+            .totp
+            .current_code()
+            .map(|code| Zeroizing::new(code.to_string()));
         if displayed.is_none() && !secret.trim().is_empty() {
             let _ = self.totp_text(&secret);
-            displayed = self.totp.current_code().map(str::to_string);
+            displayed = self
+                .totp
+                .current_code()
+                .map(|code| Zeroizing::new(code.to_string()));
         }
         match displayed {
             Some(code) => self.copy_to_clipboard(&code, cx),
@@ -64,7 +70,9 @@ impl BitwardenApp {
                 cx.notify();
                 return;
             };
-            crate::ui::logic::select_copy_value(&visible[index].data, password)
+            // Keep the owned copy zeroized on drop: `copy_to_clipboard` takes
+            // `&mut self`, so the selected field cannot be borrowed across it.
+            crate::ui::logic::select_copy_value(&visible[index].data, password).map(Zeroizing::new)
         };
         let Some(value) = value else {
             let field = if password {
@@ -106,15 +114,16 @@ impl BitwardenApp {
         };
         // `write_to_clipboard` returns no result, so verify the write by
         // reading the same text back and surface a mismatch in the status bar.
-        let expected = previous.clone();
+        // Wrap the readback in `Zeroizing` because on a failed restore it may
+        // still hold the copied secret.
         cx.write_to_clipboard(ClipboardItem::new_string(previous.to_string()));
         let observed = cx.read_from_clipboard().and_then(|item| {
             item.entries.into_iter().find_map(|entry| match entry {
-                ClipboardEntry::String(text) => Some(text.text),
+                ClipboardEntry::String(text) => Some(Zeroizing::new(text.text)),
                 _ => None,
             })
         });
-        if observed.as_deref() == Some(expected.as_str()) {
+        if observed.as_deref().map(String::as_str) == Some(previous.as_str()) {
             self.status = "クリップボードを復元しました".to_string();
         } else {
             self.status = crate::ui::logic::clipboard_restore_failure_status().to_string();
