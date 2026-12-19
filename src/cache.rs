@@ -1707,5 +1707,5 @@ fn account_ids_match(cached: &str, supplied: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "cache_tests.rs"]
+#[path = "cache_tests/mod.rs"]
 mod tests;
