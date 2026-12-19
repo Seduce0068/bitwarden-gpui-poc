@@ -1543,5 +1543,5 @@ async fn authenticate_inner(
 }
 
 #[cfg(test)]
-#[path = "auth_tests.rs"]
+#[path = "auth_tests/mod.rs"]
 mod tests;

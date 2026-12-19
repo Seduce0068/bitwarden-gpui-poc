@@ -1259,7 +1259,7 @@ fn compare(a: &VaultItem, b: &VaultItem, sort: SortKey) -> std::cmp::Ordering {
 }
 
 #[cfg(test)]
-#[path = "model_tests.rs"]
+#[path = "model_tests/mod.rs"]
 mod tests;
 
 /// Tests for the invisible-name arm of [`Vault::duplicate_names`].

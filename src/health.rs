@@ -1062,7 +1062,7 @@ pub fn password_strength(password: &str) -> (u32, Strength) {
 }
 
 #[cfg(test)]
-#[path = "health_tests.rs"]
+#[path = "health_tests/mod.rs"]
 mod tests;
 
 #[cfg(test)]
