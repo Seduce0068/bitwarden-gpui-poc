@@ -5917,3 +5917,78 @@ fn http_200_with_a_valid_sync_body_uses_the_live_response() {
     );
     assert_eq!(vault.sync.user_id(), "live-user");
 }
+
+#[test]
+fn aws_ipv6_imds_and_nat64_metadata_addresses_are_blocked() {
+    // AWS EC2 IPv6 IMDS endpoint (fd00:ec2::254) and RFC 6052 well-known
+    // NAT64 prefix embedding link-local or Alibaba metadata IPv4 addresses.
+    for blocked in [
+        "https://[fd00:ec2::254]",
+        "https://[fd00:ec2::254]/latest/meta-data/",
+        "https://[64:ff9b::169.254.169.254]",
+        "https://[64:ff9b::a9fe:a9fe]",
+        "https://[64:ff9b::100.100.100.200]",
+    ] {
+        assert!(
+            is_blocked_server_url_without_dns(blocked),
+            "expected metadata URL to be blocked: {blocked}"
+        );
+        let mut cfg = config();
+        cfg.server_url = blocked.to_string();
+        assert_eq!(
+            validate_config(&cfg),
+            Err(AuthError::BlockedServerUrl),
+            "validate_config must block {blocked}"
+        );
+    }
+
+    // DNS AAAA answers pointing at AWS IPv6 IMDS or NAT64-embedded metadata
+    // addresses must also be blocked.
+    for addr in [
+        "fd00:ec2::254",
+        "64:ff9b::169.254.169.254",
+        "64:ff9b::100.100.100.200",
+    ] {
+        let parsed: IpAddr = addr.parse().unwrap();
+        assert!(
+            is_blocked_server_url_with("https://vault.example.com", |_| vec![parsed]),
+            "DNS AAAA answer {addr} must be blocked"
+        );
+    }
+
+    // Ordinary ULA addresses and NAT64-embedded public IPv4 addresses stay
+    // allowed for self-hosted Vaultwarden deployments.
+    for allowed in [
+        "https://[fd00:1::1]",
+        "https://[64:ff9b::192.0.2.1]",
+        "https://[64:ff9b::10.0.0.1]",
+    ] {
+        assert!(
+            !is_blocked_server_url_without_dns(allowed),
+            "expected non-metadata IPv6 URL to stay allowed: {allowed}"
+        );
+    }
+}
+
+#[test]
+fn auth_config_needs_drop_to_zeroize_credential_bearing_fields() {
+    assert!(
+        std::mem::needs_drop::<AuthConfig>(),
+        "AuthConfig must run Drop to zeroize credential-bearing fields"
+    );
+    let cfg = AuthConfig::from_credentials(
+        "https://user:pass@vault.example.com/?token=secret",
+        "user.1234",
+        "super-secret-api-key",
+        "alice@example.com",
+        "correct-horse-battery-staple",
+    );
+    let debug = format!("{cfg:?}");
+    assert!(!debug.contains("user:pass"), "{debug}");
+    assert!(!debug.contains("token=secret"), "{debug}");
+    assert!(!debug.contains("user.1234"), "{debug}");
+    assert!(!debug.contains("super-secret-api-key"), "{debug}");
+    assert!(!debug.contains("alice@example.com"), "{debug}");
+    assert!(!debug.contains("correct-horse-battery-staple"), "{debug}");
+    drop(cfg);
+}

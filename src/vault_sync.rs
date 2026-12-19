@@ -715,8 +715,9 @@ pub fn import_logins_with_audit(vault: &OpenVault) -> Result<(Vault, Vec<ImportA
         folders: folders_from(vault)?,
         ..Vault::default()
     };
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut revisions: HashMap<String, i64> = HashMap::new();
+    // Map each cipher id to its index in `model.items` and accepted revision so
+    // duplicate updates run in O(1) rather than scanning `model.items` linearly.
+    let mut index_and_revision: HashMap<String, (usize, i64)> = HashMap::new();
     let mut audit = Vec::new();
 
     for info in vault.logins() {
@@ -724,20 +725,17 @@ pub fn import_logins_with_audit(vault: &OpenVault) -> Result<(Vault, Vec<ImportA
         let revision =
             parse_revision(info.revision_date.as_deref()).unwrap_or(crate::model::UNKNOWN_REVISION);
 
-        if !seen.insert(id.clone()) {
-            let old_revision = revisions
-                .get(&id)
-                .copied()
-                .unwrap_or(crate::model::UNKNOWN_REVISION);
-            if revision < old_revision {
+        if let Some((item_index, old_revision)) = index_and_revision.get_mut(&id) {
+            let old_revision_value = *old_revision;
+            if revision < old_revision_value {
                 audit.push(ImportAudit::Clipped {
                     id,
-                    old_revision,
+                    old_revision: old_revision_value,
                     new_revision: revision,
                 });
                 continue;
             }
-            if revision == old_revision {
+            if revision == old_revision_value {
                 audit.push(ImportAudit::Ignored { id, revision });
                 continue;
             }
@@ -750,20 +748,21 @@ pub fn import_logins_with_audit(vault: &OpenVault) -> Result<(Vault, Vec<ImportA
             // Production is safe because `parse_sync` collapses duplicates
             // before `apply_sync`, so a newer `LoginInfo` always refers to the
             // same row the field readers see (see `dedup_ciphers_by_revision`).
-            if let Some(existing) = model.items.iter_mut().find(|item| item.id == id) {
+            if let Some(existing) = model.items.get_mut(*item_index) {
                 *existing = login_item(vault, &info);
             }
-            revisions.insert(id.clone(), revision);
+            *old_revision = revision;
             audit.push(ImportAudit::Updated {
                 id,
-                old_revision,
+                old_revision: old_revision_value,
                 new_revision: revision,
             });
             continue;
         }
 
+        let item_index = model.items.len();
         model.items.push(login_item(vault, &info));
-        revisions.insert(id.clone(), revision);
+        index_and_revision.insert(id.clone(), (item_index, revision));
         audit.push(ImportAudit::Added { id, revision });
     }
 

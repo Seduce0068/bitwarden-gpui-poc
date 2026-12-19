@@ -54,6 +54,12 @@ pub const MAX_CLIENT_SECRET_LEN: usize = 1024;
 /// Maximum length of a master password, in characters. Long passphrases are
 /// legitimate, but the in-memory buffer still needs a finite bound.
 pub const MAX_MASTER_PASSWORD_LEN: usize = 1024;
+/// Maximum length of an interactive vault search query, in Unicode characters.
+///
+/// Matches the bounded-input policy used for auth and settings fields so an
+/// accidental multi-megabyte paste into the search box cannot trigger unbounded
+/// NFKD normalization on every render.
+pub(crate) const MAX_SEARCH_QUERY_LEN: usize = 256;
 /// Maximum raw `/api/sync` body accepted on the live path and from the offline cache.
 ///
 /// Single source of truth for `crate::vault_sync::MAX_SYNC_BODY_BYTES` and
@@ -244,6 +250,7 @@ mod tests {
         assert_eq!(MAX_CLIENT_ID_LEN, 256);
         assert_eq!(MAX_CLIENT_SECRET_LEN, 1024);
         assert_eq!(MAX_MASTER_PASSWORD_LEN, 1024);
+        assert_eq!(MAX_SEARCH_QUERY_LEN, 256);
         assert_eq!(DEFAULT_LOGIN_TIMEOUT, std::time::Duration::from_secs(30));
         const { assert!(MAX_CLIENT_ID_LEN < MAX_SERVER_URL_LEN) };
         const { assert!(MAX_EMAIL_LEN < MAX_SERVER_URL_LEN) };

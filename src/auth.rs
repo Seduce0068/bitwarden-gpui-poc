@@ -14,9 +14,9 @@
 //! [`AuthenticatedVault::from_cache`] so callers know the data may be stale.
 //! See the ADR for why the cache has no production writer yet.
 
-use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use openwarden::{
     ApiKey, Client, Device, ExposeSecret as _, Kdf, KdfPolicy, MasterKey, SecretString, ServerUrls,
@@ -65,6 +65,14 @@ impl AuthConfig {
             email: email.to_string(),
             master_password: SecretString::from(master_password.to_string()),
         }
+    }
+}
+
+impl Drop for AuthConfig {
+    fn drop(&mut self) {
+        self.server_url.zeroize();
+        self.client_id.zeroize();
+        self.email.zeroize();
     }
 }
 
@@ -780,30 +788,53 @@ pub fn valid_email(value: &str) -> bool {
 
 /// Non-link-local addresses used by cloud metadata services.
 ///
-/// `100.100.100.200` is Alibaba Cloud's metadata endpoint. It is not in a
-/// link-local range, so the address-only guard below would otherwise let it
-/// through. Keeping the entry here (rather than blocking all private ranges)
-/// preserves self-hosted Vaultwarden instances on ordinary LAN addresses.
-const BLOCKED_METADATA_IPS: &[IpAddr] = &[IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200))];
+/// `100.100.100.200` is Alibaba Cloud's metadata endpoint and `fd00:ec2::254`
+/// is AWS EC2's IPv6 IMDS endpoint. Neither is in a link-local range, so the
+/// address-only guard below would otherwise let them through. Keeping these
+/// entries here (rather than blocking all private/ULA ranges) preserves
+/// self-hosted Vaultwarden instances on ordinary LAN addresses.
+const BLOCKED_METADATA_IPS: &[IpAddr] = &[
+    IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200)),
+    IpAddr::V6(Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)),
+];
+
+/// Extract the embedded IPv4 address from an RFC 6052 well-known NAT64
+/// address (`64:ff9b::/96`), if applicable.
+fn nat64_embedded_ipv4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let segments = ip.segments();
+    if segments[0] == 0x0064
+        && segments[1] == 0xff9b
+        && segments[2] == 0
+        && segments[3] == 0
+        && segments[4] == 0
+        && segments[5] == 0
+    {
+        Some(Ipv4Addr::new(
+            (segments[6] >> 8) as u8,
+            (segments[6] & 0xff) as u8,
+            (segments[7] >> 8) as u8,
+            (segments[7] & 0xff) as u8,
+        ))
+    } else {
+        None
+    }
+}
 
 /// Whether `ip` is a link-local or a known non-link-local metadata address.
 ///
 /// Distinct from [`is_link_local_ip`] so the existing classifier tests keep
 /// pinning the link-local rule alone; this wrapper is what the URL guard uses.
 fn is_blocked_metadata_ip(ip: IpAddr) -> bool {
-    // IPv4-mapped IPv6 spellings (`::ffff:a.b.c.d`) must be checked against
-    // the same IPv4 metadata list. `is_link_local_ip` already unwraps them for
-    // the link-local rule, but the explicit Alibaba entry is an IPv4 literal
-    // and an `IpAddr::V6` never compares equal to it, so the mapped spelling
-    // `::ffff:100.100.100.200` previously slipped past both halves.
+    // IPv4-mapped/compatible IPv6 spellings (`::ffff:a.b.c.d`, `::a.b.c.d`)
+    // and RFC 6052 NAT64 well-known prefix spellings (`64:ff9b::a.b.c.d`) must
+    // be checked against the same IPv4 link-local and metadata rules.
     let ip = match ip {
-        IpAddr::V6(v6) => v6.to_ipv4().map_or(ip, IpAddr::V4),
+        IpAddr::V6(v6) => v6
+            .to_ipv4()
+            .or_else(|| nat64_embedded_ipv4(v6))
+            .map_or(ip, IpAddr::V4),
         IpAddr::V4(_) => ip,
     };
-    // IPv4-compatible spellings are unwrapped by to_ipv4() above, so both
-    // link-local and the non-link-local Alibaba entry are recognized.
-    // See the regression test
-    // `ipv4_compatible_metadata_addresses_are_detected_in_every_path`.
     is_link_local_ip(ip) || BLOCKED_METADATA_IPS.contains(&ip)
 }
 

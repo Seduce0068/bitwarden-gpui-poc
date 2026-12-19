@@ -7,13 +7,44 @@ use crate::totp::Tick;
 /// Seconds left at which the displayed code gets an explicit expiry warning.
 pub(super) const EXPIRY_WARNING_SECONDS: u64 = 5;
 
+/// Constant-time byte-slice equality for comparing TOTP secrets without
+/// short-circuiting on the first differing byte.
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&a, &b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    std::hint::black_box(diff) == 0
+}
+
 /// Holds the secret currently being displayed and its cached code.
 ///
-/// The secret buffer is wiped when replaced or on lock.
+/// The secret buffer is wiped when replaced or on lock. `Debug` redacts both
+/// the stored secret and any cached TOTP code so diagnostics cannot leak them.
 #[derive(Default)]
 pub(super) struct TotpState {
     secret: Zeroizing<String>,
     tick: Option<Tick>,
+}
+
+impl core::fmt::Debug for TotpState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TotpState")
+            .field(
+                "secret",
+                &if self.secret.is_empty() {
+                    ""
+                } else {
+                    "[redacted]"
+                },
+            )
+            .field("has_code", &self.current_code().is_some())
+            .field("has_error", &self.error_message().is_some())
+            .finish()
+    }
 }
 
 impl TotpState {
@@ -33,7 +64,7 @@ impl TotpState {
     /// different secret) so the old secret can be wiped instead of keeping the
     /// ticker redrawing a stale code every second.
     pub(super) fn matches_secret(&self, secret: &str) -> bool {
-        self.secret.as_str() == secret
+        constant_time_eq(self.secret.as_bytes(), secret.as_bytes())
     }
 
     /// The code currently on screen, without its countdown suffix.
@@ -71,7 +102,7 @@ impl TotpState {
     /// Return the display string for `secret` at `now`, refreshing the
     /// cached code when the secret or time period changed.
     pub(super) fn display(&mut self, secret: &str, now: u64) -> String {
-        if self.secret.as_str() != secret
+        if !constant_time_eq(self.secret.as_bytes(), secret.as_bytes())
             || self.tick.as_ref().is_none_or(|tick| !tick.is_fresh(now))
         {
             self.secret = Zeroizing::new(secret.to_string());
@@ -102,6 +133,31 @@ mod tests {
     fn empty_state_has_no_secret() {
         let state = TotpState::new();
         assert!(!state.has_secret());
+    }
+
+    #[test]
+    fn debug_redacts_secret_and_cached_code() {
+        let mut state = TotpState::new();
+        let empty_debug = format!("{state:?}");
+        assert!(!empty_debug.contains("[redacted]"), "{empty_debug}");
+
+        let displayed = state.display(SECRET, 40);
+        assert!(displayed.starts_with("287 082"), "{displayed}");
+        let active_debug = format!("{state:?}");
+        assert!(!active_debug.contains(SECRET), "{active_debug}");
+        assert!(!active_debug.contains("287082"), "{active_debug}");
+        assert!(!active_debug.contains("287 082"), "{active_debug}");
+        assert!(active_debug.contains("[redacted]"), "{active_debug}");
+    }
+
+    #[test]
+    fn constant_time_eq_handles_equal_differing_and_empty_slices() {
+        assert!(constant_time_eq(b"", b""));
+        assert!(constant_time_eq(SECRET.as_bytes(), SECRET.as_bytes()));
+        assert!(!constant_time_eq(b"abcdef", b"xbcdef"));
+        assert!(!constant_time_eq(b"abcdef", b"abxdef"));
+        assert!(!constant_time_eq(b"abcdef", b"abcdex"));
+        assert!(!constant_time_eq(b"abc", b"abcd"));
     }
 
     #[test]
