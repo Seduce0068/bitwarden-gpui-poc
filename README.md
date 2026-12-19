@@ -300,8 +300,8 @@ mise use rust@1.100
 
 ## CI
 
-`.github/workflows/ci.yml` から共通ワークフロー
-`Seduce0068/workflows/.github/workflows/rust-gates.yml@v1` を呼び出します。
+`.github/workflows/ci.yml` からコミット SHA 固定の共通ワークフロー
+`Seduce0068/workflows/.github/workflows/rust-gates.yml` を呼び出します。
 fmt → check → test → clippy → `cargo audit` → doc → `cargo deny check` →
 markdownlint → Betterleaks（dir と git 履歴）のゲートを実行します。
 markdownlint の版は `package.json` の devDependency を参照し、

@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   gates:
-    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@06b247536d0d939483657498d53da9086fb9525f # main
+    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@901d54792c2d542e1dcc4f91bd2afbe4293892a8 # main
     with:
       # Cargo.toml の rust-version を CI でも検証する。
       rust_toolchain: "1.100"
@@ -65,23 +65,25 @@ jobs:
         # pre-commit と CI の版がずれないようにする（片方だけの更新を検出）。
         grep -Eq "^[[:space:]]*rev: v${BETTERLEAKS_VERSION}$" .pre-commit-config.yaml
         BETTERLEAKS_ARCHIVE="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+        BETTERLEAKS_TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/betterleaks.XXXXXX")"
+        trap 'rm -rf "${BETTERLEAKS_TMP}"' EXIT
         curl -sSfL \
           "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/${BETTERLEAKS_ARCHIVE}" \
-          -o "/tmp/${BETTERLEAKS_ARCHIVE}"
+          -o "${BETTERLEAKS_TMP}/${BETTERLEAKS_ARCHIVE}"
         curl -sSfL \
           "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/checksums.txt" \
-          -o /tmp/betterleaks-checksums.txt
+          -o "${BETTERLEAKS_TMP}/betterleaks-checksums.txt"
         # --ignore-missing だけだと対象行が欠けても0件で成功するため、
         # アーカイブの行を明示的に確認してからその1行だけを検証する。
-        (cd /tmp && grep -Fq "${BETTERLEAKS_ARCHIVE}" betterleaks-checksums.txt)
-        (cd /tmp && grep -F "${BETTERLEAKS_ARCHIVE}" betterleaks-checksums.txt | sha256sum -c -)
-        tar -xzf "/tmp/${BETTERLEAKS_ARCHIVE}" -C /tmp betterleaks
-        /tmp/betterleaks dir --redact --config .betterleaks.toml .
+        (cd "${BETTERLEAKS_TMP}" && grep -Fq "${BETTERLEAKS_ARCHIVE}" betterleaks-checksums.txt)
+        (cd "${BETTERLEAKS_TMP}" && grep -F "${BETTERLEAKS_ARCHIVE}" betterleaks-checksums.txt | sha256sum -c -)
+        tar -xzf "${BETTERLEAKS_TMP}/${BETTERLEAKS_ARCHIVE}" -C "${BETTERLEAKS_TMP}" betterleaks
+        "${BETTERLEAKS_TMP}/betterleaks" dir --redact --config .betterleaks.toml .
         # pre-commit を回避して投入された秘密を履歴からも検出する。
         # 浅いクローンのまま走ると過去の秘密を見逃すため、必要なときだけ
         # 全履歴を取得し、失敗した場合はゲートを失敗させる。
         if git rev-parse --is-shallow-repository | grep -q '^true$'; then
           git fetch --unshallow
         fi
-        /tmp/betterleaks git --redact --config .betterleaks.toml .
+        "${BETTERLEAKS_TMP}/betterleaks" git --redact --config .betterleaks.toml .
       # Clippy lints (unwrap/expect/panic/unsafe) are denied via Cargo.toml [lints.clippy].
