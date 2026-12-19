@@ -23,6 +23,16 @@ fn push_capped(target: &mut String, text: &str, limit: usize) {
     truncate_to_limit(target, limit);
 }
 
+/// Drop the last character from a secret buffer by replacing it with a fresh
+/// `Zeroizing<String>` so the previous allocation is zeroized over its full
+/// prior length on drop.
+fn pop_zeroizing_char(target: &mut Zeroizing<String>) {
+    let Some((last_idx, _)) = target.char_indices().next_back() else {
+        return;
+    };
+    *target = Zeroizing::new(target[..last_idx].to_string());
+}
+
 /// Credentials entered on the lock screen and the active edit field.
 ///
 /// Secret inputs are held in [`Zeroizing<String>`] so the final buffer is
@@ -119,12 +129,25 @@ impl AuthState {
                 self.client_id.pop();
             }
             Some(AuthField::ClientSecret) => {
-                self.client_secret.pop();
+                // INVARIANT: Replacing the `Zeroizing<String>` instead of calling `String::pop()`
+                // ensures the old buffer is zeroized over its full prior length on drop rather
+                // than leaving popped bytes in un-zeroized spare capacity.
+                pop_zeroizing_char(&mut self.client_secret);
             }
             Some(AuthField::MasterPassword) => {
-                self.master_password.pop();
+                pop_zeroizing_char(&mut self.master_password);
             }
             _ => {}
+        }
+    }
+
+    /// Clear a single owned credential field, zeroizing secret buffers on drop.
+    pub(super) fn clear_field(&mut self, field: AuthField) {
+        match field {
+            AuthField::ClientId => self.client_id.clear(),
+            AuthField::ClientSecret => self.client_secret = Zeroizing::new(String::new()),
+            AuthField::MasterPassword => self.master_password = Zeroizing::new(String::new()),
+            AuthField::ServerUrl | AuthField::Email => {}
         }
     }
 
@@ -239,6 +262,44 @@ mod tests {
         assert!(state.master_password().is_empty());
         assert!(!state.login_failed());
         assert_eq!(state.field(), None);
+    }
+
+    #[test]
+    fn clear_field_wipes_only_the_targeted_credential() {
+        let mut state = AuthState::new();
+        state.set_field(Some(AuthField::ClientId));
+        state.push_text("user.1");
+        state.set_field(Some(AuthField::ClientSecret));
+        state.push_text("sec-1");
+        state.set_field(Some(AuthField::MasterPassword));
+        state.push_text("pw-1");
+
+        state.clear_field(AuthField::ClientSecret);
+        assert_eq!(state.client_id(), "user.1");
+        assert!(state.client_secret().is_empty());
+        assert_eq!(state.master_password(), "pw-1");
+
+        state.clear_field(AuthField::MasterPassword);
+        assert_eq!(state.client_id(), "user.1");
+        assert!(state.master_password().is_empty());
+
+        state.clear_field(AuthField::ClientId);
+        assert!(state.client_id().is_empty());
+    }
+
+    #[test]
+    fn pop_char_handles_multibyte_secrets_cleanly() {
+        let mut state = AuthState::new();
+        state.set_field(Some(AuthField::MasterPassword));
+        state.push_text("a日🔐");
+        state.pop_char();
+        assert_eq!(state.master_password(), "a日");
+        state.pop_char();
+        assert_eq!(state.master_password(), "a");
+        state.pop_char();
+        assert!(state.master_password().is_empty());
+        state.pop_char();
+        assert!(state.master_password().is_empty());
     }
 
     #[test]

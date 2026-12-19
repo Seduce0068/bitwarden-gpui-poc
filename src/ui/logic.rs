@@ -93,12 +93,17 @@ pub(super) fn effective_panel(requested: Panel, has_audit_report: bool) -> Panel
 /// shorter numbers are shown as-is and a number with no digits at all is
 /// reported explicitly instead of rendering an empty "末尾:" label.
 pub(super) fn card_last_four(number: &str) -> String {
-    let digits: Vec<char> = number.chars().filter(|ch| ch.is_ascii_digit()).collect();
-    if digits.is_empty() {
+    let mut tail = [0u8; 4];
+    let mut count = 0usize;
+    for byte in number.bytes().rev().filter(u8::is_ascii_digit).take(4) {
+        tail[count] = byte;
+        count += 1;
+    }
+    if count == 0 {
         return "なし".to_string();
     }
-    let start = digits.len().saturating_sub(4);
-    digits[start..].iter().copied().collect()
+    tail[..count].reverse();
+    String::from_utf8(tail[..count].to_vec()).unwrap_or_else(|_| "なし".to_string())
 }
 
 /// Value to copy from a login item, or `None` when nothing may be copied.

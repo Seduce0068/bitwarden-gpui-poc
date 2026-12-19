@@ -71,14 +71,11 @@ impl Code {
     /// The code split for display, e.g. `123 456` for six digits.
     pub fn grouped(&self) -> String {
         let code = self.code();
-        if code.len() <= 3 || !code.chars().all(|c| c.is_ascii_digit()) {
+        if code.len() <= 3 || !code.bytes().all(|b| b.is_ascii_digit()) {
             return code.to_string();
         }
-        let chars: Vec<char> = code.chars().collect();
-        let mid = chars.len() / 2;
-        let head: String = chars[..mid].iter().collect();
-        let tail: String = chars[mid..].iter().collect();
-        format!("{head} {tail}")
+        let mid = code.len() / 2;
+        format!("{} {}", &code[..mid], &code[mid..])
     }
 }
 

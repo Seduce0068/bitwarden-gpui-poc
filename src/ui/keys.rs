@@ -153,7 +153,7 @@ pub(super) enum UiAction {
     CancelSettingsEdit,
     /// Re-read settings.json and re-display any load warning in the status.
     RecheckSettingsWarning,
-    InsertAuthText(String),
+    InsertAuthText(crate::model::ZeroizingText),
     InsertSearchText(String),
     /// Append printable text to an already-confirmed vault query.
     ///
@@ -546,7 +546,7 @@ pub(super) fn classify_key(ctx: &KeyContext<'_>) -> UiAction {
                 // reports (including a stray single-character glyph).
                 _ if is_non_text_key_name(key) => UiAction::None,
                 _ => insertable_text(ctx).map_or(UiAction::None, |text| {
-                    text_action(text, UiAction::InsertAuthText)
+                    UiAction::InsertAuthText(crate::model::ZeroizingText::from(text))
                 }),
             };
         }
@@ -796,24 +796,26 @@ mod alt_text_tests {
         // through while editing, and the auth fallback must insert the
         // composed text instead of the ASCII key.
         let ctx = auth_ctx("s", Some("ß"), true);
-        assert_eq!(
-            classify_key(&ctx),
-            UiAction::InsertAuthText("ß".to_string())
-        );
+        assert_eq!(classify_key(&ctx), UiAction::InsertAuthText("ß".into()));
 
         // The same composed text without Alt follows the same insert path.
         let ctx = auth_ctx("s", Some("ß"), false);
-        assert_eq!(
-            classify_key(&ctx),
-            UiAction::InsertAuthText("ß".to_string())
-        );
+        assert_eq!(classify_key(&ctx), UiAction::InsertAuthText("ß".into()));
 
         // Multi-character IME text is inserted whole while editing auth.
         let ctx = auth_ctx("unknown", Some("日本語"), true);
         assert_eq!(
             classify_key(&ctx),
-            UiAction::InsertAuthText("日本語".to_string())
+            UiAction::InsertAuthText("日本語".into())
         );
+    }
+
+    #[::core::prelude::v1::test]
+    fn insert_auth_text_redacts_secret_in_debug() {
+        let action = UiAction::InsertAuthText("s3cr3t-pass".into());
+        let rendered = format!("{action:?}");
+        assert!(!rendered.contains("s3cr3t-pass"), "{rendered}");
+        assert!(rendered.contains("[redacted]"), "{rendered}");
     }
 
     #[::core::prelude::v1::test]

@@ -1402,6 +1402,7 @@ impl BitwardenApp {
             cx.notify();
             false
         } else {
+            self.restore_clipboard(cx);
             true
         }
     }

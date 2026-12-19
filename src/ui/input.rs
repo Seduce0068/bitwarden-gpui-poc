@@ -197,27 +197,11 @@ pub(super) fn restored_shared_value(field: SharedSettingsField) -> String {
 }
 
 /// Discard the in-progress text of one owned credential field.
-///
-/// `AuthState` deliberately exposes no per-field clear, so cancellation
-/// drains the active field with the same `pop_char` the Backspace path uses.
-/// The caller must invoke this while `field` is still active; `take_field`
-/// happens afterwards.
 pub(super) fn discard_owned_auth_field(
     auth: &mut crate::ui::auth_state::AuthState,
     field: AuthField,
 ) {
-    loop {
-        let has_text = match field {
-            AuthField::ClientId => !auth.client_id().is_empty(),
-            AuthField::ClientSecret => !auth.client_secret().is_empty(),
-            AuthField::MasterPassword => !auth.master_password().is_empty(),
-            AuthField::ServerUrl | AuthField::Email => false,
-        };
-        if !has_text {
-            break;
-        }
-        auth.pop_char();
-    }
+    auth.clear_field(field);
 }
 
 /// Value a text edit starts from, captured before the first keystroke.
@@ -938,7 +922,10 @@ impl BitwardenApp {
     pub(super) fn apply_action(&mut self, action: UiAction, cx: &mut Context<Self>) {
         stamp_last_activity(&mut self.last_activity, std::time::Instant::now());
         match action {
-            UiAction::Quit => cx.quit(),
+            UiAction::Quit => {
+                self.restore_clipboard(cx);
+                cx.quit();
+            }
             UiAction::Authenticate | UiAction::RetryLogin => self.unlock_with_auth(cx),
             UiAction::OpenDemoVault => self.unlock_mock(cx),
             UiAction::EditAuthField(field) => {

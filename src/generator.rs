@@ -6,6 +6,7 @@
 //! modulo would bias the first `256 % n` characters).
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::words::WORDS;
 
@@ -102,7 +103,7 @@ impl PasswordSettings {
             return Err(GeneratorError::InvalidSettings);
         }
         let full: Vec<char> = pools.iter().flat_map(|pool| pool.iter().copied()).collect();
-        let mut out: Vec<char> = Vec::with_capacity(self.length);
+        let mut out: Zeroizing<Vec<char>> = Zeroizing::new(Vec::with_capacity(self.length));
         for pool in &pools {
             out.push(pool[usize::from(draw_below(pool.len() as u16)?)]);
         }
@@ -113,7 +114,7 @@ impl PasswordSettings {
             let j = usize::from(draw_below((i + 1) as u16)?);
             out.swap(i, j);
         }
-        Ok(out.into_iter().collect())
+        Ok(out.iter().copied().collect())
     }
 }
 
@@ -156,17 +157,23 @@ impl PassphraseSettings {
         if self.words == 0 || WORDS.is_empty() {
             return Err(GeneratorError::InvalidSettings);
         }
-        let mut parts = Vec::with_capacity(self.words);
+        let mut parts: Vec<Zeroizing<String>> = Vec::with_capacity(self.words);
         for _ in 0..self.words {
             let index = usize::from(draw_below(WORDS.len() as u16)?);
             let word = WORDS.get(index).copied().unwrap_or("word");
-            parts.push(if self.capitalize {
+            parts.push(Zeroizing::new(if self.capitalize {
                 capitalize(word)
             } else {
                 word.to_string()
-            });
+            }));
         }
-        let mut out = parts.join(&self.separator);
+        let mut out = String::new();
+        for (idx, part) in parts.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(&self.separator);
+            }
+            out.push_str(part);
+        }
         if self.include_number {
             let digit = draw_below(10)?;
             out.push_str(&digit.to_string());
@@ -194,13 +201,13 @@ fn draw_below(bound: u16) -> Result<u16, GeneratorError> {
     let bound = u32::from(bound);
     // For bounds that do not divide 256 evenly we need a wider buffer to
     // avoid discarding too many draws; the loop retries up to 1024 times.
-    let mut buf = [0u8; 4];
+    let mut buf = Zeroizing::new([0u8; 4]);
     for _ in 0..1024 {
-        getrandom::fill(&mut buf).map_err(|error| {
+        getrandom::fill(&mut *buf).map_err(|error| {
             GeneratorError::RandomUnavailableCause(crate::error::BoxedCause::new(error))
         })?;
         // Pack four bytes into a u32 so `bound << 8` still fits comfortably.
-        let value = u32::from_le_bytes(buf);
+        let value = u32::from_le_bytes(*buf);
         if bound <= 256 {
             // Fast path: only the low byte is meaningful.
             let byte = value as u8;

@@ -1257,6 +1257,14 @@ pub fn load_detailed(path: impl AsRef<std::path::Path>) -> Result<SyncCache, Cac
     let metadata = file
         .metadata()
         .map_err(|error| CacheLoadError::ReadFailedCause(crate::error::BoxedCause::new(error)))?;
+    if !metadata.is_file() {
+        return Err(CacheLoadError::ReadFailedCause(
+            crate::error::BoxedCause::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "cache path is not a regular file",
+            )),
+        ));
+    }
     if metadata.len() > MAX_CACHE_BYTES {
         return Err(CacheLoadError::CacheTooLarge);
     }
