@@ -770,5 +770,5 @@ pub fn import_logins_with_audit(vault: &OpenVault) -> Result<(Vault, Vec<ImportA
 }
 
 #[cfg(test)]
-#[path = "vault_sync_tests.rs"]
+#[path = "vault_sync_tests/mod.rs"]
 mod tests;
