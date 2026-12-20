@@ -117,7 +117,10 @@ mod tests {
         write_private(&path, b"secret").unwrap();
 
         let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-        assert_eq!(dir_mode, 0o700, "existing permissive parent dir must be tightened to 0700");
+        assert_eq!(
+            dir_mode, 0o700,
+            "existing permissive parent dir must be tightened to 0700"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
