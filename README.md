@@ -27,10 +27,10 @@ Bitwarden / Vaultwarden の個人 vault 向けクライアントを
   （`panels.rs`）
 - `src/words.rs`: passphrase 用の単語リスト
 - 単体テストは `#[path]` で別ファイルに分割:
-  `src/model_tests.rs` / `src/health_tests.rs` /
-  `src/generator_tests.rs` / `src/auth_tests.rs` /
-  `src/totp_tests.rs` / `src/cache_tests.rs` /
-  `src/settings_tests.rs` / `src/vault_sync_tests.rs` /
+  `src/model_tests/` / `src/health_tests/` /
+  `src/generator_tests.rs` / `src/auth_tests/` /
+  `src/totp_tests.rs` / `src/cache_tests/` /
+  `src/settings_tests/` / `src/vault_sync_tests/` /
   `src/ui/keys_tests.rs`
 - `src/main.rs`: アプリケーションの起動のみ
 - 一覧のフィルタ・ソート・検索は `Vault::view()` に委譲しており、テストと同じロジックを通る
