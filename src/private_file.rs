@@ -50,8 +50,11 @@ pub fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if std::fs::OpenOptions::new().write(true).open(parent).is_ok() {
-            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        if let Ok(meta) = std::fs::metadata(parent) {
+            let mode = meta.permissions().mode();
+            if (mode & 0o200) != 0 && (mode & 0o077) != 0 {
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            }
         }
     }
 
@@ -98,6 +101,24 @@ mod tests {
         let file_mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(dir_mode, 0o700, "directory must be private");
         assert_eq!(file_mode, 0o600, "file must be readable only by owner");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_tightens_existing_permissive_parent_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join("bitwarden-gpui-poc-perms-existing-dir");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.join("data.json");
+
+        write_private(&path, b"secret").unwrap();
+
+        let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(dir_mode, 0o700, "existing permissive parent dir must be tightened to 0700");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
