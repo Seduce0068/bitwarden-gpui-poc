@@ -43,6 +43,17 @@ pub fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
         builder.mode(0o700);
         builder.create(parent)?;
     }
+    // 既に存在するディレクトリの場合、DirBuilder はモードを変更しないため、
+    // 機密データを含む親ディレクトリのモードを 0700 に揃える。ただし、書き込み
+    // 権限のない（意図的に読み取り専用にされた）ディレクトリでは chmod を
+    // 試みない — 書き込み不能な状態を維持して write_private の失敗を妨げない。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::OpenOptions::new().write(true).open(parent).is_ok() {
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
+    }
 
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     {
