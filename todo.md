@@ -1802,7 +1802,7 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
 - 却下: `totp::Code` の `PartialEq` が code を無視する点は、
   「等価比較に秘密を露出しない」という明示設計（`src/totp.rs:15`）。
 
-- グローバルTODO: `~/.config/opencode/todo.md`（複数プロジェクト横断のタスク用）。
+- グローバルTODO: 複数プロジェクト横断のタスクは各環境の管理場所（または別リポジトリのトラッカー）で管理する。
 - 詳細な生指摘は [docs/cross-review-findings.md](docs/cross-review-findings.md) を参照。
 - 本レビューは修正を行わない（read-only）方針。エージェントは
   `read` / `grep` / `glob` のみを使用（r4-render が読み取り専用 ls を1回実行した
