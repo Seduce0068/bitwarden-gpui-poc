@@ -62,7 +62,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
     cargo deny（offline）/ markdownlint / Betterleaks 1.10.1（dir＋git 履歴）
     すべて成功。
   - 未検証: E2E は実サーバー環境破棄後のためコンパイル確認のみ。
-
 - [x] 第158弾（16 担当・102 回目）の指摘 10 件を完結（2026-11-28）
   - ログイン残秒のカウントダウンと retryable/permanent の再試行案内。
   - 星アイコンの WCAG 1.4.11 準拠色と「ログインタイムアウト」表記統一。
@@ -77,7 +76,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
     cargo deny（offline）/ markdownlint / Betterleaks 1.10.1（dir＋git 履歴）
     すべて成功。
   - 未検証: E2E は実サーバー環境破棄後のためコンパイル確認のみ。
-
 - [x] 第157弾（16 担当・101 回目）の指摘 18 件を完結（2026-11-28）
   - 生成／設定パネルをキーボードでスクロール可能化（ScrollHandle 配線、
     固定10行/240px ヒント、clamp の純粋化と負 max 対策）。
@@ -97,7 +95,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
   - 未検証: E2E は実サーバー環境破棄後のためコンパイル確認のみ。
   - 却下: `AuthError::Display` の詳細例外は本番では `SyncDetail` を通り、
     UI status に mode が残るため、ログ用 family 文言の契約を維持。
-
 - [x] バックログ補充（第157弾準備 / 2026-11-28）。
   swarm-todo-discovery と swarm-project-review の R1〜R5 を8体並列で
   実行し、重複・妥当性を吸収して上記36件を追記した。
@@ -107,7 +104,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
     をコードから確認できず speculative のためメモへ退避。
   - 却下: import audit の本番破棄は ADR が意図的に記録済み。
   - 却下: オフライン復元ラッチ／理由保持の再設計は既にメモ済み。
-
 - [x] 第156弾（16 担当・100 回目）の指摘 9 件を完結（2026-11-28）
   - オフライン復元マーカーを一覧ヘッダへ永続表示（ロックで解除）。
   - キャッシュ権限違反の mode と期待 0600 をステータスへ反映。
@@ -129,7 +125,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
     `message()` ではなく `status_message()` を使うよう接続。
   - 却下: render 内のラッチ更新と E2E の env_lock に関する指摘は
     副作用・競合が未観測の speculative として記録のみ。
-
 - [x] 第155弾（16 担当・99 回目）の指摘 9 件を完結（2026-11-28）
   - TOTP シークレットの平文複製を `Zeroizing<String>` へ変更。
   - `AuthConfig` の手動 `Debug` で server_url / client_id / email をマスク。
@@ -147,7 +142,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
   - 却下: `i64::MIN` による減算オーバーフローという指摘は
     `revision_date > UNKNOWN_REVISION(0)` ガードで到達不能だった。
     テストは実挙動（Stale 不出）へ修正し、Runtime Proof を優先した。
-
 - [x] バックログ補充（第155弾準備 / 2026-11-28）。
   swarm-todo-discovery と swarm-project-review の R1〜R5 を8体並列で
   実行し、重複・妥当性を吸収して上記18件を追記した。
@@ -159,7 +153,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
   - 却下: `rust-toolchain.toml` 未固定は下部メモに既出（重複）。
   - 却下: settings と cache のスキーマバージョン統合は第153弾で
     意図的な分離と裁定済み。
-
 - [x] 第154弾（16 担当・98 回目）の指摘 6 件を完結（2026-11-28）
   - Settings::default_path の OnceLock 初期化を ENV_LOCK 配下へ移動。
   - ENV_LOCK の poison 回復を `env_lock()` に一元化（29 箇所）。
@@ -1468,7 +1461,7 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
 - [x] `InsecureUri` 判定の Cf 文字バイパスを防止（2026-11-20・第30弾）
   - 根拠: `src/health.rs:513`, `src/model.rs:36` / R3-IV03-F1 / 重大度 low
   - 判定用文字列から不可視文字（空白・制御・書式）を全除去し、マスク済み
-     finding にも同じ値を使用。4 パターンの回帰テストを追加。
+    finding にも同じ値を使用。4 パターンの回帰テストを追加。
   - 検証: fmt / check / test（281 passed）/ clippy / doc / gitleaks /
     markdownlint 成功。R4 指摘 4 件を反映。
 - [x] リファクタとテスト品質の改善（2026-11-20・第29弾）
@@ -1801,7 +1794,6 @@ swarm コンボ（swarm-project-review → swarm-todo-discovery → swarm-coding
   5 件に反するため採用しない（`src/error.rs:343-349`）。
 - 却下: `totp::Code` の `PartialEq` が code を無視する点は、
   「等価比較に秘密を露出しない」という明示設計（`src/totp.rs:15`）。
-
 - グローバルTODO: 複数プロジェクト横断のタスクは各環境の管理場所（または別リポジトリのトラッカー）で管理する。
 - 詳細な生指摘は [docs/cross-review-findings.md](docs/cross-review-findings.md) を参照。
 - 本レビューは修正を行わない（read-only）方針。エージェントは
