@@ -34,7 +34,7 @@ spec BitwardenLoginGeneration {
     requires vault == Locked
     requires current_gen < MAX_GEN
     current_gen = current_gen + 1
-    inflight_gen = current_gen
+    inflight_gen = current_gen + 1
     has_inflight = true
     secrets_present = true
     login_failed = false
