@@ -55,7 +55,8 @@ jobs:
         # markdownlint-cli の版は package.json の devDependency を唯一の真実源とする。
         # ハードコードせず Dependabot の更新に追従させ、README との照合は行わない。
         MARKDOWNLINT_VERSION=$(node -p "require('./package.json').devDependencies['markdownlint-cli']")
-        grep -Fq "\"markdownlint-cli\": \"${MARKDOWNLINT_VERSION}\"" package.json
+        # 取得元と同じ package.json を検査しても常に一致するため、ロックファイル側を照合する。
+        grep -Fq "\"markdownlint-cli\": \"${MARKDOWNLINT_VERSION}\"" package-lock.json
         # Dependabot が更新する devDependency をロックファイルから導入する。
         npm ci --ignore-scripts
         npx --no-install markdownlint README.md CHANGELOG.md todo.md 'docs/**/*.md'
