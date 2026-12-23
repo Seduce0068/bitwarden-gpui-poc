@@ -1,0 +1,139 @@
+fsl 5
+// Grounded in src/ui/login_generation.rs and src/ui/auth_state.rs.
+// Models monotonic login generation token (never resurrecting 0 sentinel),
+// wrap-safe lock invalidation without deadlocks, competing login invalidation,
+// and secret buffer zeroization on lock.
+spec BitwardenLoginGeneration {
+  number Gen
+  const MAX_GEN = 3
+
+  enum VaultState {
+    Locked, LoggingIn, Unlocked
+  }
+
+  state {
+    vault: VaultState,
+    current_gen: Gen,
+    inflight_gen: Gen,
+    has_inflight: Bool,
+    secrets_present: Bool,
+    login_failed: Bool
+  }
+
+  init {
+    vault = Locked
+    current_gen = 0
+    inflight_gen = 0
+    has_inflight = false
+    secrets_present = false
+    login_failed = false
+  }
+
+  @requirement("BW-1", "認証開始時に世代トークンを単調増加(0 sentinel 非復帰)して発行する")
+  action begin_login() {
+    requires vault == Locked
+    requires current_gen < MAX_GEN
+    current_gen = current_gen + 1
+    inflight_gen = current_gen + 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+    vault = LoggingIn
+  }
+
+  @requirement("BW-2", "wrap 相当のリセット時も 0 sentinel を避けて 1 を発行する")
+  action begin_login_wrapped() {
+    requires vault == Locked
+    requires current_gen == MAX_GEN
+    current_gen = 1
+    inflight_gen = 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+    vault = LoggingIn
+  }
+
+  @requirement("BW-3", "LoggingIn 中の新規ログインは旧 in-flight を失効させ新世代へ置換する")
+  action restart_login() {
+    requires vault == LoggingIn
+    requires current_gen < MAX_GEN
+    current_gen = current_gen + 1
+    inflight_gen = current_gen + 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+  }
+
+  @requirement("BW-4", "LoggingIn 中の wrap 相当新規ログインも 0 sentinel を避けて 1 へ置換する")
+  action restart_login_wrapped() {
+    requires vault == LoggingIn
+    requires current_gen == MAX_GEN
+    current_gen = 1
+    inflight_gen = 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+  }
+
+  @requirement("BW-5", "現在世代と一致する in-flight 応答のみ Unlocked 遷移を許可する")
+  action finish_login_success() {
+    requires vault == LoggingIn
+    requires has_inflight == true
+    requires inflight_gen != 0
+    requires inflight_gen == current_gen
+    has_inflight = false
+    login_failed = false
+    vault = Unlocked
+  }
+
+  @requirement("BW-6", "ログイン失敗時は Locked に戻り失敗フラグを立てる")
+  action finish_login_failure() {
+    requires vault == LoggingIn
+    requires has_inflight == true
+    requires inflight_gen == current_gen
+    has_inflight = false
+    login_failed = true
+    vault = Locked
+  }
+
+  @requirement("BW-7", "ロック操作は in-flight 世代を無効化し秘密情報と失敗フラグを消去する")
+  action lock_and_clear_secrets() {
+    requires vault != Locked or secrets_present == true or login_failed == true
+    requires current_gen < MAX_GEN
+    current_gen = current_gen + 1
+    has_inflight = false
+    secrets_present = false
+    login_failed = false
+    vault = Locked
+  }
+
+  @requirement("BW-8", "wrap 境界(current_gen == MAX_GEN)のロックも 0 を避け 1 に wrap して秘密消去する")
+  action lock_and_clear_secrets_wrapped() {
+    requires vault != Locked or secrets_present == true or login_failed == true
+    requires current_gen == MAX_GEN
+    current_gen = 1
+    has_inflight = false
+    secrets_present = false
+    login_failed = false
+    vault = Locked
+  }
+
+  @requirement("BW-INV-1", "in-flight 中のトークンは決して 0 sentinel にならない")
+  invariant InflightNeverZeroSentinel {
+    has_inflight == true => (inflight_gen >= 1 and inflight_gen == current_gen)
+  }
+
+  @requirement("BW-INV-2", "Unlocked 状態は必ず in-flight なし・失敗フラグ false")
+  invariant UnlockedIsClean {
+    vault == Unlocked => (has_inflight == false and login_failed == false)
+  }
+
+  @requirement("BW-INV-3", "LoggingIn 状態は必ず有効な in-flight 世代を持つ")
+  invariant LoggingInHasInflight {
+    vault == LoggingIn => (has_inflight == true and inflight_gen >= 1 and inflight_gen == current_gen)
+  }
+}
+
+verify {
+  values Gen = 0..4
+}
