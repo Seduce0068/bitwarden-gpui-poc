@@ -1,8 +1,8 @@
 fsl 5
 // Grounded in src/ui/login_generation.rs and src/ui/auth_state.rs.
 // Models monotonic login generation token (never resurrecting 0 sentinel),
-// stale result rejection after competing lock/new-login actions, and
-// secret buffer zeroization on lock.
+// wrap-safe lock invalidation without deadlocks, competing login invalidation,
+// and secret buffer zeroization on lock.
 spec BitwardenLoginGeneration {
   number Gen
   const MAX_GEN = 3
@@ -53,7 +53,29 @@ spec BitwardenLoginGeneration {
     vault = LoggingIn
   }
 
-  @requirement("BW-3", "現在世代と一致する in-flight 応答のみ Unlocked 遷移を許可する")
+  @requirement("BW-3", "LoggingIn 中の新規ログインは旧 in-flight を失効させ新世代へ置換する")
+  action restart_login() {
+    requires vault == LoggingIn
+    requires current_gen < MAX_GEN
+    current_gen = current_gen + 1
+    inflight_gen = current_gen + 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+  }
+
+  @requirement("BW-4", "LoggingIn 中の wrap 相当新規ログインも 0 sentinel を避けて 1 へ置換する")
+  action restart_login_wrapped() {
+    requires vault == LoggingIn
+    requires current_gen == MAX_GEN
+    current_gen = 1
+    inflight_gen = 1
+    has_inflight = true
+    secrets_present = true
+    login_failed = false
+  }
+
+  @requirement("BW-5", "現在世代と一致する in-flight 応答のみ Unlocked 遷移を許可する")
   action finish_login_success() {
     requires vault == LoggingIn
     requires has_inflight == true
@@ -64,7 +86,7 @@ spec BitwardenLoginGeneration {
     vault = Unlocked
   }
 
-  @requirement("BW-4", "ログイン失敗時は Locked に戻り失敗フラグを立てる")
+  @requirement("BW-6", "ログイン失敗時は Locked に戻り失敗フラグを立てる")
   action finish_login_failure() {
     requires vault == LoggingIn
     requires has_inflight == true
@@ -74,11 +96,22 @@ spec BitwardenLoginGeneration {
     vault = Locked
   }
 
-  @requirement("BW-5", "ロック操作は in-flight 世代を無効化し秘密情報と失敗フラグを消去する")
+  @requirement("BW-7", "ロック操作は in-flight 世代を無効化し秘密情報と失敗フラグを消去する")
   action lock_and_clear_secrets() {
     requires vault != Locked or secrets_present == true or login_failed == true
     requires current_gen < MAX_GEN
     current_gen = current_gen + 1
+    has_inflight = false
+    secrets_present = false
+    login_failed = false
+    vault = Locked
+  }
+
+  @requirement("BW-8", "wrap 境界(current_gen == MAX_GEN)のロックも 0 を避け 1 に wrap して秘密消去する")
+  action lock_and_clear_secrets_wrapped() {
+    requires vault != Locked or secrets_present == true or login_failed == true
+    requires current_gen == MAX_GEN
+    current_gen = 1
     has_inflight = false
     secrets_present = false
     login_failed = false

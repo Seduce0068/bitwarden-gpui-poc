@@ -51,7 +51,7 @@ jobs:
             echo "=== check: $f ==="
             fslc check "$f"
             echo "=== verify (bounded): $f ==="
-            fslc verify --depth 8 --vacuity error "$f"
+            fslc verify --depth 8 --vacuity error --deadlock error "$f"
             echo "=== verify (induction): $f ==="
             fslc verify --engine induction "$f"
           done
