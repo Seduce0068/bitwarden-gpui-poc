@@ -5,8 +5,10 @@
 //! into deterministic YAML without launching a GPUI window or adding crates.
 
 use std::fmt::Write as _;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::model::{Filter, ItemData, SortKey, Vault};
 use crate::settings::Settings;
@@ -27,6 +29,8 @@ use crate::ui::state::{Panel, Screen};
 use crate::ui::text::status_with_unsaved;
 use crate::ui::totp_state::TotpState;
 use crate::ui::vault_view::VaultViewState;
+
+static TMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct VaultSnapshotInput {
     pub(super) screen: Screen,
@@ -90,6 +94,9 @@ fn yaml_quote(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}' | '\u{2028}' | '\u{2029}' => {
+                let _ = write!(out, "\\u{:04x}", ch as u32);
+            }
             c => out.push(c),
         }
     }
@@ -279,20 +286,59 @@ pub(super) fn capture_semantic_snapshot(input: &VaultSnapshotInput) -> String {
     out
 }
 
+fn validate_snapshot_name(name: &str) {
+    assert!(
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "invalid snapshot name {name:?}: only [A-Za-z0-9_-] allowed"
+    );
+}
+
 fn snapshot_path(name: &str) -> PathBuf {
+    validate_snapshot_name(name);
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("snapshots")
         .join(format!("{name}.snap.yaml"))
 }
 
+fn atomic_write_snapshot(path: &std::path::Path, content: &str) {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        assert!(
+            !meta.file_type().is_symlink(),
+            "refusing to overwrite symlink snapshot {}",
+            path.display()
+        );
+    }
+    let parent = path.parent().expect("snapshot parent dir");
+    fs::create_dir_all(parent).expect("create snapshot directory");
+    let seq = TMP_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".snap.tmp.{}.{seq}", std::process::id()));
+    let write_res = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut file| file.write_all(content.as_bytes()));
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        panic!("write temp snapshot {}: {err}", tmp.display());
+    }
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        panic!("rename temp snapshot to {}: {err}", path.display());
+    }
+}
+
 pub(super) fn assert_semantic_snapshot(name: &str, actual: &str) {
     let path = snapshot_path(name);
     if std::env::var("UPDATE_SNAPSHOTS").ok().as_deref() == Some("1") {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("create snapshot directory");
-        }
-        fs::write(&path, actual).expect("write golden snapshot");
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "UPDATE_SNAPSHOTS=1 is forbidden when CI is set"
+        );
+        atomic_write_snapshot(&path, actual);
         return;
     }
 
@@ -306,4 +352,21 @@ pub(super) fn assert_semantic_snapshot(name: &str, actual: &str) {
         actual, expected,
         "semantic UI snapshot mismatch for {name} (run with UPDATE_SNAPSHOTS=1 to update)"
     );
+}
+
+#[cfg(test)]
+mod harness_tests {
+    use super::*;
+
+    #[test]
+    fn yaml_quote_escapes_control_and_unicode_line_separators() {
+        let quoted = yaml_quote("a\x00b\x1fc\u{2028}d\u{2029}e");
+        assert_eq!(quoted, "\"a\\u0000b\\u001fc\\u2028d\\u2029e\"");
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid snapshot name")]
+    fn snapshot_path_rejects_traversal() {
+        let _ = snapshot_path("../escape");
+    }
 }
