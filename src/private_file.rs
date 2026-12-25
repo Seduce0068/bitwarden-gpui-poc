@@ -175,7 +175,7 @@ mod tests {
 
         let content = std::fs::read(&path).unwrap();
         assert_eq!(content.len(), 1, "exactly one writer must win: {content:?}");
-        assert!(matches!(content[0], b'a' | b'b' | b'c' | b'd'));
+        assert!(matches!(content[0], b'a'..=b'd'));
         assert_only_file(&dir, "shared.json");
     }
 
