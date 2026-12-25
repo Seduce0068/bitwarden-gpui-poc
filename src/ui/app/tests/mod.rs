@@ -96,3 +96,5 @@ fn reset(state: &mut DirtyState, now: Instant) {
 mod audit_and_scroll;
 mod formatting_and_status;
 mod state_and_transitions;
+mod tests_snapshots;
+mod ui_snapshot;

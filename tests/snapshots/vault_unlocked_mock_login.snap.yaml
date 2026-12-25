@@ -1,0 +1,62 @@
+screen: unlocked
+requested_panel: vault
+effective_panel: vault
+vault:
+  filter: "all"
+  query: ""
+  sort: name_asc
+  searching: false
+  visible_count: 7
+  selected_id: "1"
+  detail_line: "ログイン | GitHub | 更新: 2023-11-14 22:15:00 UTC | alice@example.com | パスワード: 7文字 | TOTP: 250 026 (あと30秒) | URI: https://github.com"
+  key_hint: "↑↓: 行を選択 / PageUp/PageDown: 固定10行ずつ移動 / Home/End: 先頭/末尾へ移動 / /: 検索 / t: フィルタ / s: 並び替え / f: お気に入り / y: TOTP をコピー / p: パスワードをコピー / u: ユーザー名をコピー / g: 監査 / n: 生成 / c: 設定 / l: ロック / Esc: 終了"
+  items:
+    - id: "3"
+      kind: "ログイン"
+      name: "Email"
+      favorite: false
+      selected: false
+      totp_badge: ""
+    - id: "1"
+      kind: "ログイン"
+      name: "GitHub"
+      favorite: true
+      selected: true
+      totp_badge: "TOTP"
+    - id: "7"
+      kind: "SSH鍵"
+      name: "Laptop Key"
+      favorite: false
+      selected: false
+      totp_badge: ""
+    - id: "6"
+      kind: "ID"
+      name: "Personal Info"
+      favorite: false
+      selected: false
+      totp_badge: ""
+    - id: "2"
+      kind: "ログイン"
+      name: "Vaultwarden"
+      favorite: false
+      selected: false
+      totp_badge: ""
+    - id: "5"
+      kind: "カード"
+      name: "Visa"
+      favorite: false
+      selected: false
+      totp_badge: ""
+    - id: "4"
+      kind: "メモ"
+      name: "Wi-Fi"
+      favorite: false
+      selected: false
+      totp_badge: ""
+audit: null
+settings:
+  dirty: false
+  editing: false
+  generator_summary: "生成設定: パスワード 20 文字 / パスフレーズ 4 語（n: 生成へ）"
+  timeout_summary: "自動ロック: 5分（i/u） / ログインタイムアウト: 30 秒（3/4） / 復元: 30 秒（5/6）"
+  key_hint: "1,2: 編集 / +/-: 閾値 / i/u: 自動ロック / 3,4: ログインタイムアウト / 5,6: 復元 / w: 保存 / d: 破棄 / c: 戻る / l: ロック / Esc: 終了 / F1: フォーカス復帰 / ↑↓: 1行ずつスクロール / PageUp/PageDown: 固定10行分（240px）ずつスクロール / Home/End: 先頭/末尾へスクロール"

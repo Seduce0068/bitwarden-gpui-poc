@@ -1,0 +1,33 @@
+screen: unlocked
+requested_panel: audit
+effective_panel: audit
+vault:
+  filter: "all"
+  query: "visa"
+  sort: name_desc
+  searching: false
+  visible_count: 1
+  selected_id: "5"
+  detail_line: "カード | Visa | 更新: 2023-11-14 22:20:00 UTC | Visa | 末尾: 1234 | [未保存の設定変更があります]"
+  key_hint: "↑↓: 行を選択 / PageUp/PageDown: 固定10行ずつ移動 / Home/End: 先頭/末尾へ移動 / /: 検索 / t: フィルタ / s: 並び替え / f: お気に入り / y: TOTP をコピー / p: パスワードをコピー / u: ユーザー名をコピー / g: 監査 / n: 生成 / c: 設定 / l: ロック / Esc: 終了 / Backspace: クエリの末尾を削除 / 文字入力（コマンド文字を除く）: クエリを再編集"
+  items:
+    - id: "5"
+      kind: "カード"
+      name: "Visa"
+      favorite: false
+      selected: true
+      totp_badge: ""
+audit:
+  finding_count: 3
+  detail_line: "[未保存] TOTP 設定済み: 1/3 (33%) / ↑↓: 行を選択 / PageUp/PageDown: 固定10行ずつ移動 / Home/End: 先頭/末尾へ移動 / Enter: 対象を選択 / 行クリックでも選択 / g: 一覧 / n: 生成 / c: 設定 / l: ロック / Esc: 終了 / F1: フォーカス復帰"
+  key_hint: "↑↓: 行を選択 / PageUp/PageDown: 固定10行ずつ移動 / Home/End: 先頭/末尾へ移動 / Enter: 対象を選択 / 行クリックでも選択 / g: 一覧 / n: 生成 / c: 設定 / l: ロック / Esc: 終了 / F1: フォーカス復帰"
+  rows:
+    - "▶ Email (Some(High), 4 findings)"
+    - "GitHub (Some(Medium), 1 findings)"
+    - "Vaultwarden (Some(Low), 1 findings)"
+settings:
+  dirty: true
+  editing: true
+  generator_summary: "生成設定: パスワード 20 文字 / パスフレーズ 4 語"
+  timeout_summary: "自動ロック: 5分（i/u） / ログインタイムアウト: 30 秒（3/4） / 復元: 30 秒（5/6）"
+  key_hint: "w/c/l/d も文字として入力（保存はしません） / Backspace: 削除 / Enter: 確定（保存はしません） / Esc: 取り消し / F1: フォーカス復帰 / +/-, 1-6（1〜6）, i/u, n（生成パネルへ）も文字として入力（設定値は変更しません / n: 生成へ は確定後に有効） / スクロールはマウス／ホイールのみ"
