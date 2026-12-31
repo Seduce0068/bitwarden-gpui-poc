@@ -26,8 +26,8 @@ jobs:
       warn_rs_bytes: 45000
       max_rs_bytes: 49999
       deny_prod_unwrap: true
-      # Cargo.toml の rust-version を CI でも検証する。
-      rust_toolchain: "1.100"
+      # 最新 stable に自動追従させる（MSRV は Cargo.toml の rust-version で管理）。
+      rust_toolchain: "stable"
       locked: true
       timeout_minutes: 30
       # GPUI は fontconfig / Wayland / xkbcommon の開発パッケージを要求する。
