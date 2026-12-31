@@ -1,0 +1,12 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>Seduce0068/workflows"],
+  "packageRules": [
+    {
+      "description": "gpui-kit / openwarden は API 互換性確認のため手動更新を維持（旧 dependabot.yml 相当）",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["gpui-kit", "openwarden"],
+      "enabled": false
+    }
+  ]
+}
